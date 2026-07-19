@@ -6,6 +6,13 @@ and 1.0.0 waits on the first observed real-world fork.
 
 ## [Unreleased]
 
+## [0.9.1] — 2026-07-19
+
+`thinqee --version` in the 0.9.0 wheel reported 0.8.0: the version lived twice (pyproject + a
+hardcoded `__version__`) and the second copy went stale. Caught by the release smoke test in a clean
+venv. `__version__` now reads the installed distribution's metadata — one source of truth, no drift
+possible. No functional change.
+
 ## [0.9.0] — 2026-07-19 — Release-ready
 
 ### EU AI Act Art. 50 — the first-contact AI disclosure ships as an engine feature

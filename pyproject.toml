@@ -1,6 +1,6 @@
 [project]
 name = "thinqee"
-version = "0.9.0"
+version = "0.9.1"
 description = "An honest, cite-or-abstain persona engine — grounded in a signed knowledge base."
 readme = "README.md"
 requires-python = ">=3.12"
