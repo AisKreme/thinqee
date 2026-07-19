@@ -27,6 +27,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m venv .venv   # pyrightconfig.json resolves imports against ./.venv
+      # The venv-bundled pip is too old to resolve a self-extra pin (pydantic-ai-slim[mistral] X
+      # depends on pydantic-ai-slim X) — upgrade it first.
+      - run: .venv/bin/pip install -U pip
       - run: .venv/bin/pip install -e ".[dev,agents,ingest,api,observability,mcp]"
       - run: npx --yes pyright@1.1.409
 
