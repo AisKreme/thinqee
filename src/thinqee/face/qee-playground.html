@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>qee · face playground</title>
+<style>
+  html, body { margin: 0; background: #0b0f14; color: #d7e0ea;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  body { padding: 20px; }
+  h1 { font-size: 16px; margin: 0 0 2px; }
+  .sub { color: #7d8b9c; font-size: 12px; margin-bottom: 16px; }
+</style>
+</head>
+<body>
+<h1>qee · face playground</h1>
+<div class="sub">Build your own face — sliders, not drawing. Every shape is a parameter in faces.json.
+Tune, click a tile to wink, watch the pupils track, then Export to save your faces.json.</div>
+
+<div id="designer"></div>
+
+<!-- The ONE shared designer module (Slice Q5): the same slider/faceSVG logic the owner studio uses.
+     The scaffold copies this file next to faces.json, so a fork tunes its face with zero build step. -->
+<script src="./qee-face-designer.js"></script>
+<script>
+  QeeFaceDesigner.mount(document.getElementById("designer"), { facesUrl: "./faces.json" });
+</script>
+</body>
+</html>

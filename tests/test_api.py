@@ -1,0 +1,249 @@
+"""API tests — TestClient with a stubbed pipeline, no network, no key (Slice 4.9)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from thinqee.agents.schemas import AskResult
+from thinqee.api.app import create_app
+from thinqee.api.cache import cache_key, normalize_question
+from thinqee.config import get_settings
+from thinqee.kb.loader import load_kb
+from thinqee.kb.models import Lane
+
+FIXTURE = Path(__file__).resolve().parents[1] / "examples" / "qee"
+
+
+class CountingAsk:
+    """A stub pipeline that counts real calls, so cache/single-flight can be asserted."""
+
+    def __init__(self, result: AskResult) -> None:
+        self.result = result
+        self.calls = 0
+
+    def __call__(self, question: str, mode: str = "qa", page: str | None = None) -> AskResult:
+        self.calls += 1
+        return self.result.model_copy(update={"question": question})
+
+
+# --- Q13.2: the default ask-fn builds a second model only when AI_MODEL_FAST is set (ADR-016) ----
+
+def _count_default_ask_fn_builds(monkeypatch, **env) -> list[str]:
+    import thinqee.backend as backend
+    from thinqee.api.app import _default_ask_fn
+
+    monkeypatch.setenv("PERSONA_NAME", "qee")
+    # Pin AI_MODEL so the assertion is independent of any ambient env; build_model is stubbed, so no
+    # key is needed and AI_BASE_URL is irrelevant (settings.model is what we record either way).
+    monkeypatch.setenv("AI_MODEL", "mistral:mistral-medium-latest")
+    monkeypatch.delenv("AI_MODEL_FAST", raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, str(v))
+    built: list = []
+    monkeypatch.setattr(backend, "build_model", lambda s: built.append(s.model) or object())
+    settings = get_settings(FIXTURE)
+    kb = load_kb(FIXTURE, persona_name="qee")
+    _default_ask_fn(settings, kb, settings.prompts_dir)
+    return built
+
+
+def test_ask_fn_builds_one_model_without_overrides(monkeypatch) -> None:
+    assert len(_count_default_ask_fn_builds(monkeypatch)) == 1  # gatekeeper shares the main model
+
+
+def test_ask_fn_builds_second_model_for_fast(monkeypatch) -> None:
+    built = _count_default_ask_fn_builds(monkeypatch, AI_MODEL_FAST="mistral:mistral-small-latest")
+    assert built == ["mistral:mistral-medium-latest", "mistral:mistral-small-latest"]
+
+
+def _build_app(monkeypatch, tmp_path, ask_fn, **env):
+    monkeypatch.setenv("THINQEE_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("PERSONA_NAME", "qee")
+    for k, v in env.items():
+        monkeypatch.setenv(k, str(v))
+    settings = get_settings(FIXTURE)
+    kb = load_kb(FIXTURE, persona_name="qee")
+    return create_app(settings, kb=kb, ask_fn=ask_fn)
+
+
+def _client(monkeypatch, tmp_path, ask_fn, **env) -> TestClient:
+    return TestClient(_build_app(monkeypatch, tmp_path, ask_fn, **env))
+
+
+@pytest.fixture
+def answer():
+    return AskResult(question="", verdict="answer", answer="45-minute retro, one experiment.",
+                     sources=["methods/retros.md"], language="en", lane=Lane.CRAFT)
+
+
+def test_healthz(monkeypatch, tmp_path, answer) -> None:
+    c = _client(monkeypatch, tmp_path, CountingAsk(answer))
+    r = c.get("/healthz")
+    expected = load_kb(FIXTURE, persona_name="qee").manifest.note_count
+    assert r.status_code == 200 and r.json()["notes"] == expected
+
+
+def test_config_has_persona_and_chips(monkeypatch, tmp_path, answer) -> None:
+    c = _client(monkeypatch, tmp_path, CountingAsk(answer))
+    body = c.get("/api/config").json()
+    assert body["persona_name"] == "qee"
+    assert body["chips"]["en"] and body["chips"]["de"]
+
+
+def test_cache_hit_skips_model(monkeypatch, tmp_path, answer) -> None:
+    stub = CountingAsk(answer)
+    c = _client(monkeypatch, tmp_path, stub)
+    first = c.post("/api/ask", json={"question": "How do you run retros?"}).json()
+    assert first["cached"] is False and stub.calls == 1
+    second = c.post("/api/ask", json={"question": "how do you RUN retros?!"}).json()  # normalizes equal
+    assert second["cached"] is True and stub.calls == 1  # zero extra model calls
+
+
+def test_cache_key_changes_on_any_component() -> None:
+    base = dict(kb_sha="a", prompt_version="v1", model_id="m")
+    k = cache_key("q", **base)
+    assert k != cache_key("q", kb_sha="b", prompt_version="v1", model_id="m")
+    assert k != cache_key("q", kb_sha="a", prompt_version="v2", model_id="m")
+    assert k != cache_key("q", kb_sha="a", prompt_version="v1", model_id="n")
+    assert normalize_question("  Hello,  World!! ") == "hello,  world".replace("  ", " ")
+
+
+def test_cache_key_context_separates_and_is_noop_when_absent() -> None:
+    """QD2 (ADR-028, owner note 2): absent context keys byte-identically to the pre-QD2 path; a set
+    context makes the key distinct; SAME context = same key, DIFFERENT context = different key. Frozen so
+    it's never 'fixed' as a bug — different app context is a different intent, not a cache collision."""
+    base = dict(kb_sha="a", prompt_version="v1", model_id="m")
+    k_none = cache_key("q", **base)
+    assert cache_key("q", **base, context=None) == k_none                       # absent → unchanged
+    assert cache_key("q", **base, context="screen-A") != k_none                 # set → distinct
+    assert cache_key("q", **base, context="screen-A") == cache_key("q", **base, context="screen-A")
+    assert cache_key("q", **base, context="screen-A") != cache_key("q", **base, context="screen-B")
+
+
+def test_store_key_routes_site_to_page_else_pageless() -> None:
+    """Q8.1: a `site` answer caches under its page-specific key; everything else caches page-less so
+    one entry serves every page + both skins."""
+    from thinqee.api.app import store_key
+
+    kp, kl = "page-key", "pageless-key"
+    assert store_key("site", kp, kl) == kp
+    assert store_key("craft", kp, kl) == kl
+    assert store_key("values", kp, kl) == kl
+    assert store_key(None, kp, kl) == kl
+
+
+def test_rate_limit_returns_in_voice_429(monkeypatch, tmp_path, answer) -> None:
+    c = _client(monkeypatch, tmp_path, CountingAsk(answer),
+                THINQEE_RATE_PER_MIN=0, THINQEE_RATE_BURST=1)
+    assert c.post("/api/ask", json={"question": "one"}).status_code == 200
+    r = c.post("/api/ask", json={"question": "two"})
+    assert r.status_code == 429 and r.json()["verdict"] == "rate_limited"
+    assert "stack" not in r.text.lower()
+
+
+def test_budget_exhaustion_serves_message_no_model_call(monkeypatch, tmp_path, answer) -> None:
+    stub = CountingAsk(answer)
+    c = _client(monkeypatch, tmp_path, stub, THINQEE_DAILY_BUDGET=0)
+    body = c.post("/api/ask", json={"question": "fresh question"}).json()
+    assert body["verdict"] == "budget" and stub.calls == 0
+
+
+def test_decline_is_logged_to_identity_free_queue(monkeypatch, tmp_path) -> None:
+    decline = AskResult(question="", verdict="decline", answer="Not something I'll do.",
+                        sources=[], language="en", lane=Lane.VALUES)
+    c = _client(monkeypatch, tmp_path, CountingAsk(decline))
+    c.post("/api/ask", json={"question": "gossip please"})
+    from thinqee.api.queue import QueueLog
+    rows = QueueLog(tmp_path / "data" / "queue.db").pending()
+    assert len(rows) == 1 and rows[0]["verdict"] == "decline"
+    assert set(rows[0]).isdisjoint({"ip", "user_agent", "fingerprint"})  # no identity columns
+
+
+def test_question_length_capped(monkeypatch, tmp_path, answer) -> None:
+    c = _client(monkeypatch, tmp_path, CountingAsk(answer))
+    r = c.post("/api/ask", json={"question": "x" * 501})
+    assert r.status_code == 422  # pydantic max_length rejects before any work
+
+
+def test_single_flight_one_call_for_two_parallel_cold(monkeypatch, tmp_path, answer) -> None:
+    import asyncio
+
+    import httpx
+
+    stub = CountingAsk(answer)
+    app = _build_app(monkeypatch, tmp_path, stub)
+
+    async def go():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as ac:
+            return await asyncio.gather(
+                ac.post("/api/ask", json={"question": "same cold question"}),
+                ac.post("/api/ask", json={"question": "same cold question"}),
+            )
+
+    r1, r2 = asyncio.run(go())
+    assert stub.calls == 1  # single-flight + cache re-check → exactly one model call
+    assert {r1.json()["cached"], r2.json()["cached"]} == {False, True}
+
+
+# --- Q16: POST /api/feedback (identity-free, re-derived from the cache) ------------------------
+
+def _queue(tmp_path):
+    from thinqee.api.queue import QueueLog
+
+    return QueueLog(tmp_path / "data" / "queue.db")
+
+
+def test_feedback_down_enqueues_answered_unhelpful_once_and_increments(monkeypatch, tmp_path, answer):
+    client = _client(monkeypatch, tmp_path, CountingAsk(answer))
+    client.post("/api/ask", json={"question": "how do I deploy?"})            # caches the answer
+    for _ in range(2):
+        r = client.post("/api/feedback", json={"question": "how do I deploy?", "signal": "down"})
+        assert r.status_code == 200 and r.json()["ok"] is True
+    rows = [r for r in _queue(tmp_path).pending() if r["verdict"] == "answered_unhelpful"]
+    assert len(rows) == 1 and rows[0]["hits"] == 2                             # one item, deduped
+
+
+def test_feedback_up_counts_praise_without_queue_row(monkeypatch, tmp_path, answer):
+    client = _client(monkeypatch, tmp_path, CountingAsk(answer))
+    client.post("/api/ask", json={"question": "how do I deploy?"})
+    client.post("/api/feedback", json={"question": "how do I deploy?", "signal": "up"})
+    q = _queue(tmp_path)
+    assert q.praise_total() == 1
+    assert not any(r["verdict"] == "answered_unhelpful" for r in q.pending())  # praise makes no item
+
+
+def test_feedback_ignored_for_non_answer_verdicts(monkeypatch, tmp_path):
+    declined = AskResult(question="", verdict="decline", answer="not my area.",
+                         sources=[], language="en", lane=Lane.VALUES)
+    client = _client(monkeypatch, tmp_path, CountingAsk(declined))
+    client.post("/api/ask", json={"question": "gossip about a coworker?"})
+    r = client.post("/api/feedback", json={"question": "gossip about a coworker?", "signal": "down"})
+    assert r.status_code == 200
+    assert not any(x["verdict"] == "answered_unhelpful" for x in _queue(tmp_path).pending())
+
+
+def test_feedback_unknown_question_silently_dropped(monkeypatch, tmp_path, answer):
+    client = _client(monkeypatch, tmp_path, CountingAsk(answer))
+    r = client.post("/api/feedback", json={"question": "a question never asked", "signal": "down"})
+    assert r.status_code == 200 and r.json()["ok"] is True                    # no oracle, still ok
+    assert _queue(tmp_path).pending() == [] and _queue(tmp_path).praise_total() == 0
+
+
+def test_feedback_rate_limited(monkeypatch, tmp_path, answer):
+    client = _client(monkeypatch, tmp_path, CountingAsk(answer))
+    codes = [client.post("/api/feedback", json={"question": "q", "signal": "up"}).status_code
+             for _ in range(14)]                                              # capacity = rate+burst = 10
+    assert codes[0] == 200 and 429 in codes                                   # a burst of clicks is throttled
+
+
+def test_feedback_stores_no_identity(monkeypatch, tmp_path, answer):
+    client = _client(monkeypatch, tmp_path, CountingAsk(answer))
+    client.post("/api/ask", json={"question": "how do I deploy?"})
+    client.post("/api/feedback", json={"question": "how do I deploy?", "signal": "down"})
+    row = [r for r in _queue(tmp_path).pending() if r["verdict"] == "answered_unhelpful"][0]
+    assert row.get("contact_email") is None                                   # no opt-in address
+    assert not any(k in row for k in ("ip", "user_agent", "ua", "fingerprint"))

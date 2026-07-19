@@ -1,0 +1,526 @@
+"""CLI hardening & bugfix regression tests (Slice Q6).
+
+These cover the paths the big review found broken precisely because no test exercised them:
+batch/site resume across processes, the warm chip path, exit codes per verdict, TTY plain output,
+variadic ask, --version, and doctor.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from thinqee.cli.main import _review_loop, _statefile, app
+
+ROOT = Path(__file__).resolve().parents[1]
+runner = CliRunner()
+
+
+def _fake_pipeline(monkeypatch, *, verdict="answer", answer="from the notes.",
+                   sources=("methods/setup.md")):
+    """Patch the pipeline + model so the CLI runs with no backend. Returns the captured-calls list."""
+    import thinqee.agents.pipeline as pipeline
+    import thinqee.backend as backend
+    from thinqee.agents.schemas import AskResult
+
+    calls: list = []
+
+    def fake_ask(question, kb, model, **kwargs):
+        calls.append((question, kwargs.get("page")))
+        return AskResult(question=question, verdict=verdict, answer=answer,
+                         sources=list(sources) if verdict == "answer" else [], language="en")
+
+    monkeypatch.setattr(pipeline, "ask", fake_ask)
+    monkeypatch.setattr(backend, "build_model", lambda settings: object())
+    return calls
+
+
+@pytest.fixture
+def faked(monkeypatch):
+    """A fake answering pipeline (mirrors test_cli_face)."""
+    return _fake_pipeline(monkeypatch)
+
+
+# --- Q13.2: `eval` builds a separate judge model only when AI_MODEL_JUDGE is set (ADR-016) ------
+
+def _eval_build_slugs(monkeypatch, **env) -> list[str]:
+    """Run `thinqee eval` far enough to build the models, capture the slugs, stop before the run."""
+    import thinqee.backend as backend
+    import thinqee.evals.runner as runner_mod
+
+    built: list[str] = []
+    monkeypatch.setattr(backend, "build_model", lambda s: built.append(s.model) or object())
+
+    class _Stop(Exception):
+        pass
+
+    def fake_run_eval(items, kb, *, ask_fn, model, rubric, mode, resolve_fn=None):
+        raise _Stop()  # models are already built by now; nothing past this needs a real backend
+
+    monkeypatch.setattr(runner_mod, "run_eval", fake_run_eval)
+    # Pin the model explicitly: `thinqee` auto-loads a repo `.env` (present on a dev box, absent in CI),
+    # so relying on the default here would be non-deterministic. AI_BASE_URL="" forces hosted mode
+    # (dotenv's override=False leaves a set-but-empty var alone) without needing a key (build stubbed).
+    pinned = {"AI_MODEL": "mistral:mistral-medium-latest", "AI_BASE_URL": ""}
+    r = runner.invoke(app, ["eval", "--kb", "examples/qee"], env={**ENV, **pinned, **env})
+    assert isinstance(r.exception, _Stop), r.output  # we stopped exactly at run_eval
+    return built
+
+
+def test_eval_builds_one_model_without_judge_override(monkeypatch) -> None:
+    assert _eval_build_slugs(monkeypatch) == ["mistral:mistral-medium-latest"]
+
+
+def test_eval_builds_judge_from_derived_settings(monkeypatch) -> None:
+    built = _eval_build_slugs(monkeypatch, AI_MODEL_JUDGE="mistral:mistral-large-latest")
+    assert built == ["mistral:mistral-medium-latest", "mistral:mistral-large-latest"]
+
+
+# --- Q6.3 batch/site resume across processes ---------------------------------------------------
+
+def test_statefile_name_is_stable_across_processes() -> None:
+    """`hash()` is salted per process, so a hash()-named statefile could never be found on a later
+    run — resume was structurally impossible. The name must be identical across interpreters."""
+    code = (
+        "from thinqee.cli.main import _statefile;"
+        "from pathlib import Path;"
+        "print(_statefile(Path('data'), 'batch', '/abs/some-batch-path').name)"
+    )
+    names = set()
+    for seed in ("0", "1", "random"):
+        out = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=ROOT, capture_output=True, text=True,
+            env={"PYTHONHASHSEED": seed, "PATH": ""},
+        )
+        assert out.returncode == 0, out.stderr
+        names.add(out.stdout.strip())
+    assert len(names) == 1  # one stable name regardless of the per-process hash seed
+
+
+def test_review_loop_resumes_at_next_item(tmp_path) -> None:
+    """Abort after item 2 of 4 → a re-run begins at item 3 (Slice 3.4 AC)."""
+    items = ["a", "b", "c", "d"]
+    state = _statefile(tmp_path, "batch", "/x")
+    seen_first: list[str] = []
+
+    class Stop(Exception):
+        pass
+
+    def run_until_third(item: str) -> str:
+        if item == "c":
+            raise Stop  # simulate Ctrl-C / crash after two items are done
+        seen_first.append(item)
+        return "written"
+
+    try:
+        _review_loop(items, run_until_third, state_file=state)
+    except Stop:
+        pass
+    assert seen_first == ["a", "b"]
+    assert state.is_file()  # progress persisted after each item
+
+    seen_second: list[str] = []
+    _review_loop(items, lambda i: (seen_second.append(i), "written")[1], state_file=state)
+    assert seen_second == ["c", "d"]  # resumed exactly where it stopped, no repeats
+
+
+# --- Q12: the chip cache warms itself at `serve` startup (the manual `warm` command is gone) ----
+
+def test_warm_cache_fills_all_chip_lanes_and_is_idempotent(faked, tmp_path, monkeypatch) -> None:
+    """Warming must reach en + de + per-page site chips, and a second run warms 0. (Q6.1 fixed the
+    crash here; Q12 moved it out of a command you had to remember and into `serve`'s startup.)"""
+    from thinqee.api.cache import Cache
+    from thinqee.api.warmup import warm_cache
+    from thinqee.config import get_settings
+    from thinqee.kb.loader import load_kb
+
+    monkeypatch.setenv("PERSONA_NAME", "Qee")
+    monkeypatch.setenv("THINQEE_DATA_DIR", str(tmp_path))
+    settings = get_settings("examples/qee")
+    kb = load_kb("examples/qee", persona_name="Qee")
+
+    warmed, total = warm_cache(settings, kb, model=object())
+    assert total > 0 and warmed > 0
+    # Every lane is reached: the page-less terminal chips AND the chat skin's per-page site chips
+    # (a site chip's cache key carries its page — warm it page-less and the chat never hits it).
+    warmed_pages = {page for _q, page in faked}
+    assert None in warmed_pages and any(p and p.startswith("/") for p in warmed_pages)
+    # A repeated question across pages is computed once: a non-site answer is stored page-less, so it
+    # serves every page and both skins (the Q8.1 two-stage cache) instead of re-running per URL.
+    assert warmed < total or len({q for q, _p in faked}) == total
+    assert Cache(tmp_path / "cache.db").budget_count() == 0  # warming never spends the visitor budget
+
+    faked.clear()
+    again, total_again = warm_cache(settings, kb, model=object())
+    assert (again, total_again) == (0, total)  # idempotent
+    assert faked == []  # nothing recomputed on the second pass
+
+
+def test_serve_still_boots_when_warming_fails(monkeypatch, tmp_path) -> None:
+    """A slow/unreachable model at boot must cost you a warm cache, never the server."""
+    import thinqee.cli.main as cli
+
+    monkeypatch.setattr("thinqee.api.warmup.warm_cache",
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("model unreachable")))
+    monkeypatch.setattr("thinqee.backend.build_model", lambda s: object())
+
+    from thinqee.config import get_settings
+    from thinqee.kb.loader import load_kb
+
+    monkeypatch.setenv("THINQEE_DATA_DIR", str(tmp_path))
+    settings = get_settings("examples/qee")
+    kb = load_kb("examples/qee", persona_name="Qee")
+
+    cli._start_warm_thread(settings, kb)  # must not raise — the failure is swallowed into a log line
+    import threading
+    for t in threading.enumerate():
+        if t.name == "thinqee-warm":
+            t.join(timeout=5)
+
+
+def _run_serve(monkeypatch, extra_argv, env):
+    """Run `serve` far enough to reach `uvicorn.run`, capturing its kwargs, then stop. `create_app`
+    is stubbed (it is the only backend-needing step), warming is skipped."""
+    import uvicorn
+
+    import thinqee.api.app as appmod
+
+    captured: dict = {}
+    monkeypatch.setattr(uvicorn, "run", lambda application, **kw: captured.update(kw))
+    monkeypatch.setattr(appmod, "create_app", lambda settings, kb=None: object())
+    r = runner.invoke(app, ["serve", "--kb", "examples/qee", "--no-warm", *extra_argv],
+                      env={**ENV, **env})
+    return r, captured
+
+
+def test_serve_access_log_off_by_default(monkeypatch) -> None:
+    """No visitor IP in the logs unless asked — the one real privacy gap Q22 closes."""
+    r, captured = _run_serve(monkeypatch, [], {})
+    assert r.exit_code == 0, r.output
+    assert captured.get("access_log") is False
+
+
+def test_serve_access_log_opt_in(monkeypatch) -> None:
+    r_flag, cap_flag = _run_serve(monkeypatch, ["--access-log"], {})
+    assert r_flag.exit_code == 0 and cap_flag.get("access_log") is True
+    r_env, cap_env = _run_serve(monkeypatch, [], {"THINQEE_ACCESS_LOG": "1"})
+    assert r_env.exit_code == 0 and cap_env.get("access_log") is True
+
+
+# --- Q6.6 CLI hardening (one test per acceptance point) ----------------------------------------
+
+ENV = {"PERSONA_NAME": "Qee"}
+
+
+def test_ask_is_variadic_no_quotes_needed(monkeypatch) -> None:
+    calls = _fake_pipeline(monkeypatch)
+    r = runner.invoke(app, ["ask", "was", "ist", "thinqee", "--kb", "examples/qee", "--plain"], env=ENV)
+    assert r.exit_code == 0
+    assert calls[0][0] == "was ist thinqee"  # the words were joined into one question
+
+
+def test_piped_output_is_plain(faked) -> None:
+    """stdout is not a TTY under CliRunner → the default view degrades to plain text (no face/panel)."""
+    r = runner.invoke(app, ["ask", "q", "--kb", "examples/qee"], env=ENV)  # no --plain
+    assert r.exit_code == 0
+    assert r.stdout.strip() == "from the notes."
+    assert "(o" not in r.stdout and "─" not in r.stdout  # no kaomoji, no panel border
+
+
+def test_json_stays_byte_stable_when_piped(faked) -> None:
+    import json
+    r = runner.invoke(app, ["ask", "q", "--kb", "examples/qee", "--json"], env=ENV)
+    assert r.exit_code == 0 and json.loads(r.stdout)["verdict"] == "answer"
+
+
+def test_decline_verdict_exits_4(monkeypatch) -> None:
+    _fake_pipeline(monkeypatch, verdict="decline", answer="not in my notes.")
+    r = runner.invoke(app, ["ask", "who is single", "--kb", "examples/qee", "--plain"], env=ENV)
+    assert r.exit_code == 4  # scriptable: 0 answer, 3 no_coverage, 4 decline
+
+
+def test_no_coverage_verdict_exits_3(monkeypatch) -> None:
+    _fake_pipeline(monkeypatch, verdict="no_coverage", answer="no note covers that.")
+    r = runner.invoke(app, ["ask", "obscure", "--kb", "examples/qee", "--plain"], env=ENV)
+    assert r.exit_code == 3
+
+
+def test_version_names_kb_sha_and_prompt(monkeypatch) -> None:
+    import re
+    r = runner.invoke(app, ["--version"], env={**ENV, "THINQEE_KB_PATH": "examples/qee"})
+    assert r.exit_code == 0
+    assert r.stdout.startswith("thinqee ")
+    # A KB is resolvable → the line carries its commit SHA and the (env-overridable) prompt version.
+    assert re.search(r"· kb [0-9a-f]{7,} · prompt v", r.stdout), r.stdout
+
+
+def test_version_without_kb_is_just_the_number(monkeypatch, tmp_path) -> None:
+    """--version must never crash when no KB is around — it degrades to the bare version."""
+    r = runner.invoke(app, ["--version"], env={**ENV, "THINQEE_KB_PATH": str(tmp_path / "nope")})
+    assert r.exit_code == 0 and "kb " not in r.stdout
+
+
+def test_install_hint_keeps_its_brackets(monkeypatch) -> None:
+    """Rich must not eat the extra name: `pip install 'thinqee[agents]'` keeps its [agents]."""
+    import sys
+    monkeypatch.setitem(sys.modules, "thinqee.backend", None)  # force the agents-missing branch
+    r = runner.invoke(app, ["ask", "q", "--kb", "examples/qee"], env=ENV)
+    assert r.exit_code == 1
+    assert "thinqee[agents]" in r.output  # the [agents] survived, not swallowed as markup
+
+
+def test_flag_recommendation_is_fixed() -> None:
+    """The init panel + scaffold README recommend `--mode refusals-only`, never `--refusals-only`."""
+    r = runner.invoke(app, ["init", "--help"])
+    assert r.exit_code == 0
+    from thinqee import scaffold
+    assert "--mode refusals-only" in scaffold._README
+    assert "eval --refusals-only" not in scaffold._README
+
+
+def test_ask_errors_cleanly_in_json_mode(monkeypatch) -> None:
+    """A model/network error on the --json path is a one-line stderr + exit 1, not a raw traceback."""
+    import thinqee.agents.pipeline as pipeline
+    import thinqee.backend as backend
+
+    def boom(*a, **k):
+        raise RuntimeError("model unreachable")
+
+    monkeypatch.setattr(pipeline, "ask", boom)
+    monkeypatch.setattr(backend, "build_model", lambda settings: object())
+    r = runner.invoke(app, ["ask", "q", "--kb", "examples/qee", "--json"], env=ENV)
+    assert r.exit_code == 1
+    assert "Traceback" not in r.output and "model unreachable" in r.output
+
+
+def test_repl_loops_until_ctrl_d(monkeypatch) -> None:
+    """No question + a TTY → a thin ask↵answer REPL; Ctrl-D (EOF) ends it."""
+    import thinqee.cli.main as cli
+    calls = _fake_pipeline(monkeypatch)
+    monkeypatch.setattr(cli, "_stdout_is_tty", lambda: True)
+    r = runner.invoke(app, ["ask", "--kb", "examples/qee"], env=ENV, input="first question\n")
+    assert r.exit_code == 0
+    assert calls and calls[0][0] == "first question"  # the typed line was answered
+
+
+def test_repl_survives_a_failed_answer(monkeypatch) -> None:
+    """A single failed answer (model/network error) must return to the prompt, not kill the session."""
+    import thinqee.agents.pipeline as pipeline
+    import thinqee.backend as backend
+    import thinqee.cli.main as cli
+    from thinqee.agents.schemas import AskResult
+
+    monkeypatch.setattr(cli, "_stdout_is_tty", lambda: True)
+    seen: list[str] = []
+
+    def flaky(question, kb, model, **kwargs):
+        seen.append(question)
+        if len(seen) == 1:
+            raise RuntimeError("model unreachable")  # first question fails
+        return AskResult(question=question, verdict="answer", answer="ok.", language="en")
+
+    monkeypatch.setattr(pipeline, "ask", flaky)
+    monkeypatch.setattr(backend, "build_model", lambda s: object())
+    r = runner.invoke(app, ["ask", "--kb", "examples/qee"], env=ENV, input="bad\ngood\n")
+    assert r.exit_code == 0
+    assert seen == ["bad", "good"]  # survived the error and answered the next question
+
+
+# --- Q6.7 footer metadata behind --verbose -----------------------------------------------------
+
+def test_default_footer_hides_model_line(faked, monkeypatch) -> None:
+    import thinqee.cli.main as cli
+    monkeypatch.setattr(cli, "_stdout_is_tty", lambda: True)
+    r = runner.invoke(app, ["ask", "q", "--kb", "examples/qee"], env=ENV)
+    assert r.exit_code == 0
+    assert " ms" not in r.output and " · en" not in r.output  # no model/lang/latency subtitle
+
+
+def test_verbose_footer_shows_model_language_latency(faked, monkeypatch) -> None:
+    import thinqee.cli.main as cli
+    monkeypatch.setattr(cli, "_stdout_is_tty", lambda: True)
+    r = runner.invoke(app, ["ask", "q", "--kb", "examples/qee", "--verbose"], env=ENV)
+    assert r.exit_code == 0
+    assert " · en · " in r.output and "ms" in r.output  # language + latency present under --verbose
+
+
+# --- Q6.8 thinqee doctor -----------------------------------------------------------------------
+
+def test_doctor_healthy_kb_is_green_exit_0() -> None:
+    r = runner.invoke(app, ["doctor", "--kb", "examples/qee"], env=ENV)
+    assert r.exit_code == 0, r.output
+    assert "knowledge base" in r.output and "✓ ready" in r.output
+
+
+# --- Q18: thinqee mcp --owner ------------------------------------------------------------------
+
+def test_mcp_owner_remote_without_token_fails_fast(monkeypatch) -> None:
+    import thinqee.backend as backend
+
+    monkeypatch.setattr(backend, "build_model", lambda s: object())      # no real model needed
+    r = runner.invoke(app, ["mcp", "--owner", "--kb", "examples/qee"],
+                      env={**ENV, "THINQEE_SERVER_URL": "http://deployed.example",
+                           "THINQEE_OWNER_TOKEN": "", "AI_MODEL": "mistral-small", "AI_BASE_URL": ""})
+    assert r.exit_code == 1 and "THINQEE_OWNER_TOKEN is required" in r.output
+
+
+def test_mcp_owner_flag_selects_backend(monkeypatch, tmp_path) -> None:
+    import thinqee.backend as backend
+    import thinqee.mcp.owner as ow
+
+    monkeypatch.setattr(backend, "build_model", lambda s: object())
+    chosen: dict = {}
+
+    class _FakeServer:
+        def run(self, **k):
+            chosen["ran"] = True
+
+    monkeypatch.setattr(ow, "build_owner_mcp_server",
+                        lambda be, fn, **k: chosen.__setitem__("backend", type(be).__name__) or _FakeServer())
+    base = {**ENV, "AI_MODEL": "mistral-small", "AI_BASE_URL": "", "THINQEE_DATA_DIR": str(tmp_path)}
+
+    r = runner.invoke(app, ["mcp", "--owner", "--kb", "examples/qee"],
+                      env={**base, "THINQEE_SERVER_URL": "http://x", "THINQEE_OWNER_TOKEN": "tok"})
+    assert r.exit_code == 0 and chosen["backend"] == "RemoteOwnerBackend"
+
+    chosen.clear()
+    r = runner.invoke(app, ["mcp", "--owner", "--kb", "examples/qee"],
+                      env={**base, "THINQEE_SERVER_URL": "", "THINQEE_OWNER_TOKEN": ""})
+    assert r.exit_code == 0 and chosen["backend"] == "LocalOwnerBackend"
+
+
+def test_mcp_without_flag_unchanged(monkeypatch) -> None:
+    import thinqee.backend as backend
+    import thinqee.mcp.server as srv
+
+    monkeypatch.setattr(backend, "build_model", lambda s: object())
+    seen: dict = {}
+
+    class _FakeServer:
+        def run(self, **k):
+            seen["ran"] = True
+
+    monkeypatch.setattr(srv, "build_mcp_server",
+                        lambda fn, **k: seen.__setitem__("built", "persona") or _FakeServer())
+    r = runner.invoke(app, ["mcp", "--kb", "examples/qee"],
+                      env={**ENV, "AI_MODEL": "mistral-small", "AI_BASE_URL": ""})
+    assert r.exit_code == 0 and seen.get("built") == "persona"   # the plain persona server, as before
+
+
+def test_doctor_lists_configured_model_overrides() -> None:
+    # A local endpoint keeps this keyless + green; the two override lines must appear with their slugs.
+    r = runner.invoke(app, ["doctor", "--kb", "examples/qee"],
+                      env={**ENV, "AI_BASE_URL": "http://localhost:11434/v1", "AI_MODEL": "mistral-small",
+                           "AI_MODEL_JUDGE": "mistral:mistral-large-latest",
+                           "AI_MODEL_FAST": "mistral:mistral-small-latest"})
+    assert "judge model" in r.output and "mistral:mistral-large-latest" in r.output
+    assert "fast model" in r.output and "mistral:mistral-small-latest" in r.output
+
+
+def test_doctor_flags_bare_model_slug_with_the_exact_fix(monkeypatch) -> None:
+    r = runner.invoke(app, ["doctor", "--kb", "examples/qee"],
+                      env={**ENV, "AI_MODEL": "mistral-small"})  # bare name, no provider prefix
+    assert r.exit_code == 1
+    assert "provider:model" in r.output  # names the exact fix
+
+
+def test_doctor_without_env_lists_three_next_steps(monkeypatch, tmp_path) -> None:
+    monkeypatch.chdir(tmp_path)  # no .env anywhere up the tree from here
+    r = runner.invoke(app, ["doctor", "--kb", str(tmp_path / "nokb")],
+                      env={"PERSONA_NAME": "X", "AI_MODEL": "mistral-small"})
+    assert r.exit_code == 1
+    assert "next steps" in r.output
+    for step in ("cp .env.example .env", "AI_BASE_URL", "thinqee ask"):
+        assert step in r.output
+    assert "thinqee build" not in r.output  # Q12: there is no build step any more
+
+
+def test_doctor_reports_the_copyright_lint() -> None:
+    """The checks that used to gate `build` did not vanish with it — doctor owns them now."""
+    r = runner.invoke(app, ["doctor", "--kb", "examples/qee"], env=ENV)
+    assert r.exit_code == 0, r.output
+    assert "copyright lint" in r.output
+
+
+# --- Q22.3: privacy notice is scaffolded + doctor nudges a public deployment without one ---------
+
+def test_env_example_ships_privacy_note_text() -> None:
+    """Both the root .env.example and a fresh scaffold ship the pre-formulated privacy notice."""
+    from thinqee.scaffold import _ENV_EXAMPLE
+
+    expected = "THINQEE_PRIVACY_NOTE=Questions are stored without personal identifiers"
+    assert expected in (ROOT / ".env.example").read_text(encoding="utf-8")
+    assert expected in _ENV_EXAMPLE  # the scaffolded instance ships it too
+
+
+def test_doctor_nudges_privacy_note_when_owner_token_set() -> None:
+    base = {**ENV, "AI_BASE_URL": "http://localhost:11434/v1", "AI_MODEL": "mistral-small"}
+    hit = runner.invoke(app, ["doctor", "--kb", "examples/qee"],
+                        env={**base, "THINQEE_OWNER_TOKEN": "x" * 32})
+    assert "THINQEE_PRIVACY_NOTE is empty" in hit.output
+    # with a notice set, no nudge; without an owner token, no nudge either
+    quiet = runner.invoke(app, ["doctor", "--kb", "examples/qee"],
+                          env={**base, "THINQEE_OWNER_TOKEN": "x" * 32,
+                               "THINQEE_PRIVACY_NOTE": "Questions logged without identity."})
+    assert "THINQEE_PRIVACY_NOTE is empty" not in quiet.output
+    # An explicit empty token blocks the repo `.env`'s `THINQEE_OWNER_TOKEN` (dotenv override=False).
+    no_token = runner.invoke(app, ["doctor", "--kb", "examples/qee"],
+                             env={**base, "THINQEE_OWNER_TOKEN": ""})
+    assert "THINQEE_PRIVACY_NOTE is empty" not in no_token.output
+
+
+# --- digest --period actually scopes to the week (was a label-only no-op) ----------------------
+
+def test_digest_scopes_queue_to_the_current_week(tmp_path) -> None:
+    import sqlite3
+    import time
+
+    from thinqee.api.queue import QueueLog
+
+    db = tmp_path / "queue.db"
+    q = QueueLog(db)
+    q.log("in-week gap?", "no_coverage", "craft")          # created now → in the current week
+    old = q.log("last month's gap?", "no_coverage", "craft")
+    with sqlite3.connect(db) as c:                          # backdate the second well out of the week
+        c.execute("UPDATE queue SET created_at=? WHERE id=?", (time.time() - 60 * 86_400, old))
+
+    r = runner.invoke(app, ["queue", "digest", "--no-cluster", "--kb", "examples/qee"],
+                      env={"PERSONA_NAME": "Qee", "THINQEE_DATA_DIR": str(tmp_path)})
+    assert r.exit_code == 0, r.output
+    assert "Queue items this period: **1**" in r.output     # the backdated item is excluded
+
+
+def test_digest_email_without_address_warns_not_silent(tmp_path) -> None:
+    r = runner.invoke(app, ["queue", "digest", "--no-cluster", "--email", "--kb", "examples/qee"],
+                      env={"PERSONA_NAME": "Qee", "THINQEE_DATA_DIR": str(tmp_path)})
+    assert r.exit_code == 0
+    assert "THINQEE_CONTACT_EMAIL" in r.output               # tells you why nothing was sent
+
+
+# --- Q12: the surface a newcomer actually meets ------------------------------------------------
+
+def test_help_groups_the_commands_and_the_dead_ones_are_gone() -> None:
+    """A flat list of a dozen commands tells a newcomer nothing about which four they need. --help is
+    grouped by job — and the two commands the consolidation removed may never reappear."""
+    r = runner.invoke(app, ["--help"])
+    assert r.exit_code == 0
+    for panel in ("Start here", "Grow your knowledge", "Quality gate", "Learning loop"):
+        assert panel in r.output, panel
+    for cmd in ("init", "doctor", "ask", "serve", "queue"):
+        assert cmd in r.output, cmd
+    # `build` wrote an artifact nothing read; `warm` is now automatic at serve startup; the `evals`
+    # sub-app became `queue promote`.
+    for gone in ("build", "warm", "evals"):
+        assert f" {gone} " not in r.output, gone
+
+
+def test_queue_groups_the_whole_learning_loop() -> None:
+    r = runner.invoke(app, ["queue", "--help"])
+    assert r.exit_code == 0
+    for sub in ("review", "digest", "promote", "followup", "prune"):
+        assert sub in r.output, sub

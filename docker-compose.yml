@@ -1,0 +1,50 @@
+# Boring EU deployment: one API container + a SQLite volume, optionally behind Caddy for TLS.
+# Bring up just the API:            docker compose up -d api
+# Bring up API + HTTPS via Caddy:   DOMAIN=ask.example.eu docker compose --profile tls up -d
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env            # AI_API_KEY, AI_MODEL, THINQEE_ALLOWED_ORIGINS, THINQEE_CONTACT_EMAIL…
+    environment:
+      THINQEE_DATA_DIR: /data
+      # Uncomment to enable self-hosted tracing (ADR-006); needs the [observability] extra in the image.
+      # PHOENIX_COLLECTOR_ENDPOINT: http://phoenix:6006/v1/traces
+    volumes:
+      - thinqee_data:/data
+    expose:
+      - "8000"
+    ports:
+      - "127.0.0.1:8000:8000"   # local only; Caddy (below) terminates TLS in production
+
+  # Self-hosted observability (ADR-006). Enable with: docker compose --profile obs up -d
+  phoenix:
+    image: arizephoenix/phoenix:latest
+    profiles: ["obs"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6006:6006"   # UI + OTLP collector; keep bound to localhost
+    volumes:
+      - phoenix_data:/mnt/data
+
+  caddy:
+    image: caddy:2
+    profiles: ["tls"]
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN to your EU hostname}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+
+volumes:
+  thinqee_data:
+  caddy_data:
+  caddy_config:
+  phoenix_data:

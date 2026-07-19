@@ -1,0 +1,177 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Runtime configuration — provider-open, persona-agnostic.
+
+thinqee never hardcodes a single LLM vendor. Choose your AI with a **slug** in ``AI_MODEL``
+(a Pydantic AI model spec, ``provider:model``) and provide a key in ``AI_API_KEY`` — or point
+``AI_BASE_URL`` at any OpenAI-compatible endpoint (Ollama, vLLM, LM Studio, a gateway…).
+The engine downloads nothing and installs nothing — it only calls a configured endpoint.
+
+Config is read from the environment (a ``.env`` in the persona repo). ``PERSONA_NAME`` and the
+knowledge path are inputs, not constants.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from thinqee.voice import NEUTRAL
+
+# EU inference; overridable to any provider. Medium (not small) is the hosted default: cache-first +
+# auto-warm + the daily budget turned model choice from a cost into a quality call, and small's known
+# weaknesses (multi-note synthesis, schema fidelity → retries, DE/EN voice) hit exactly this product.
+# See ADR-016. The local/keyless Option A keeps `mistral-small` — the laptop reality is separate.
+DEFAULT_MODEL = "mistral:mistral-medium-latest"
+
+# The fixed reply for inputs the model must never see (injection/empty/oversize). The engine's own
+# default is deliberately NEUTRAL — service copy, not a voice. A persona speaks it in its own words
+# via `voice.yaml` (or THINQEE_DECLINE_LINE); resolve it with `thinqee.voice.line()`, never here.
+DEFAULT_DECLINE_LINE = NEUTRAL["decline_line"]
+
+# Standard env var per provider prefix — used for friendly pre-flight checks and to let a single
+# AI_API_KEY stand in for any known hosted provider. Unknown prefixes just defer to
+# pydantic-ai's own resolution (no per-provider code needed).
+PROVIDER_ENV: dict[str, str] = {
+    "mistral": "MISTRAL_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+    "groq": "GROQ_API_KEY",
+    "google": "GOOGLE_API_KEY",
+    "google-gla": "GEMINI_API_KEY",
+    "xai": "XAI_API_KEY",
+    "cohere": "CO_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
+}
+
+
+class ConfigError(RuntimeError):
+    """Raised when configuration is invalid or a required credential is missing."""
+
+
+def _env(name: str, default: str | None = None) -> str | None:
+    value = os.environ.get(name)
+    return value if value not in (None, "") else default
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Resolved configuration for one persona instance."""
+
+    persona_name: str
+    kb_path: Path
+    model: str
+    base_url: str | None
+    api_key: str | None
+    prompt_version: str
+    data_dir: Path
+    # Optional per-role model overrides (ADR-016, roles completed in Q26). Judge and gatekeeper came
+    # first, each with a hard reason: the judge must not grade its own style (self-preference bias),
+    # and the gatekeeper sits before the answerer in the critical path. Q26 opens the remaining agent
+    # roles — interviewer, librarian, digest — to the same one-env-var pattern; unset, every role
+    # follows the main ``model``. All roles share ``base_url``/``api_key``.
+    judge_model: str | None = None
+    fast_model: str | None = None
+    interviewer_model: str | None = None
+    librarian_model: str | None = None
+    digest_model: str | None = None
+
+    def for_judge(self) -> "Settings":
+        """Settings with ``model`` swapped for the eval judge, or ``self`` when unset.
+
+        Returns *self* (identity) when no override is set so a caller can skip a second
+        ``build_model`` with an ``is`` check. The judge shares ``base_url``/``api_key`` — a judge on a
+        *different* custom endpoint than the answerer is out of scope (ADR-016)."""
+        return replace(self, model=self.judge_model) if self.judge_model else self
+
+    def for_fast(self) -> "Settings":
+        """Settings with ``model`` swapped for the gatekeeper, or ``self`` when unset (identity)."""
+        return replace(self, model=self.fast_model) if self.fast_model else self
+
+    def for_interviewer(self) -> "Settings":
+        """Settings for the gap interviewer (questions + draft notes), or ``self`` when unset."""
+        return replace(self, model=self.interviewer_model) if self.interviewer_model else self
+
+    def for_librarian(self) -> "Settings":
+        """Settings for the librarian (ingest distil / site distil / synthesis), or ``self``."""
+        return replace(self, model=self.librarian_model) if self.librarian_model else self
+
+    def for_digest(self) -> "Settings":
+        """Settings for the weekly digest's gap clustering, or ``self`` when unset."""
+        return replace(self, model=self.digest_model) if self.digest_model else self
+
+    def role_models(self) -> dict[str, str]:
+        """The effective model slug per role — for the console's read-only display and ``doctor``.
+        Slugs only, never a key or URL: this dict is safe to serve to a signed-in owner."""
+        return {
+            "default": self.model,
+            "fast": self.for_fast().model,
+            "judge": self.for_judge().model,
+            "interviewer": self.for_interviewer().model,
+            "librarian": self.for_librarian().model,
+            "digest": self.for_digest().model,
+        }
+
+    @property
+    def prompts_dir(self) -> str:
+        """Where a persona's optional prompt overrides live (sibling of knowledge/)."""
+        return str(self.kb_path.parent / "prompts")
+
+    @property
+    def is_custom_endpoint(self) -> bool:
+        return self.base_url is not None
+
+    @property
+    def provider_prefix(self) -> str | None:
+        """The ``provider`` part of ``provider:model`` in hosted mode, else ``None``."""
+        if self.is_custom_endpoint:
+            return None
+        return self.model.split(":", 1)[0] if ":" in self.model else None
+
+    @property
+    def bare_model(self) -> str:
+        """Model name without any ``provider:`` prefix (for custom-endpoint mode)."""
+        return self.model.split(":", 1)[1] if ":" in self.model else self.model
+
+    @property
+    def model_id(self) -> str:
+        """Stable identifier that must enter the answer cache key."""
+        if self.is_custom_endpoint:
+            return f"custom:{self.base_url}:{self.model}"
+        return self.model
+
+    def require_backend_ready(self) -> None:
+        """Fail early with a precise message when a hosted provider is missing its key."""
+        if self.is_custom_endpoint:
+            return  # local/self-hosted endpoints commonly need no key
+        prefix = self.provider_prefix
+        if prefix and prefix in PROVIDER_ENV:
+            env_name = PROVIDER_ENV[prefix]
+            if not self.api_key and not os.environ.get(env_name):
+                raise ConfigError(
+                    f"AI_MODEL={self.model!r} needs an API key. "
+                    f"Set AI_API_KEY (or the provider var {env_name}), "
+                    f"or use AI_BASE_URL for a local/OpenAI-compatible endpoint."
+                )
+
+
+def get_settings(kb_path: str | os.PathLike[str] | None = None) -> Settings:
+    """Build ``Settings`` from the environment, with an optional KB path override (CLI flag)."""
+    resolved_kb = Path(kb_path or _env("THINQEE_KB_PATH", "knowledge") or "knowledge")
+    return Settings(
+        persona_name=_env("PERSONA_NAME", "unnamed") or "unnamed",
+        kb_path=resolved_kb.expanduser(),
+        model=_env("AI_MODEL", DEFAULT_MODEL) or DEFAULT_MODEL,
+        base_url=_env("AI_BASE_URL"),
+        api_key=_env("AI_API_KEY"),
+        prompt_version=_env("PROMPT_VERSION", "v9") or "v9",
+        # Optional per-role overrides (ADR-016 / Q26); None → the role follows `model`.
+        judge_model=_env("AI_MODEL_JUDGE"),
+        fast_model=_env("AI_MODEL_FAST"),
+        interviewer_model=_env("AI_MODEL_INTERVIEWER"),
+        librarian_model=_env("AI_MODEL_LIBRARIAN"),
+        digest_model=_env("AI_MODEL_DIGEST"),
+        # NOTE: no decline_line here. It is persona voice, so it is resolved against the loaded KB
+        # by `thinqee.voice.line()` — one source of truth, not two.
+        data_dir=Path(_env("THINQEE_DATA_DIR", "data") or "data"),
+    )

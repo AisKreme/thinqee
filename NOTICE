@@ -1,0 +1,12 @@
+thinqee
+Copyright 2026 AisKreme
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Contributions from others are accepted under the Developer Certificate of Origin
+(DCO) 1.1 and are licensed under the same Apache-2.0 terms; contributors retain
+copyright in their own contributions. See CONTRIBUTING.md.
+
+thinqee depends on third-party open-source software (e.g. pydantic-ai, FastAPI,
+Starlette, Pydantic), each distributed under its own permissive license as
+declared in pyproject.toml. Those works remain under their respective licenses.

@@ -1,0 +1,46 @@
+# Native & mobile clients
+
+thinqee has no native SDK, and that is deliberate. The **protocol contract** (`POST /api/ask`) plus
+`faces.json` (a renderer-neutral character spec) **are** the "native SDK" — as documentation, not as code.
+There are two supported paths for an app.
+
+## Stage 1 — WebView with the finished widget (recommended)
+
+Embed the served page (or the `<qee-chat>` / `<qee-terminal>` element on your own page) in a system WebView
+— `WKWebView` on iOS, `WebView` / Custom Tabs on Android. You get the whole widget — face, states, gaze,
+theming, accessibility — with **zero new UI code**, and it stays in sync as the engine evolves.
+
+- The widget is WebView-ready: it only uses feature-detected APIs (e.g. `visualViewport`), so a WebView
+  without one degrades gracefully rather than breaking.
+- **Link delegation:** a click on a source link is delegated on the element and dispatches a cancelable
+  `qee:source` event (`detail: {href, title}`) before opening. Your host app can `preventDefault()` it and
+  route the link itself (in-app browser vs. system browser); a normal browser opens a new tab by default.
+- Mobile hardening is built in: safe-area insets, a `visualViewport`-bound bottom-sheet so the keyboard
+  never hides the input, page scroll-lock behind the sheet, and ≥44 px touch targets.
+
+Theme it to match your app entirely through the [token API](EMBEDDING.md) — no widget code changes.
+
+## Stage 2 — a native client against the contract
+
+If you want fully native UI, build it against the same contract the widgets use:
+
+- **`POST /api/ask`** — request `{question, mode?, page?, lang?, history?, context?}`, response
+  `{answer, verdict, sources[], lane, language, cached, rewritten, resolved_question}`. Same endpoint, same
+  cache, same guardrails as the web skins — so a native client gives the identical cited answer.
+  `"not in my notes"` (`no_coverage`) is a valid result to surface, not an error to retry around.
+  `history` (up to 3 prior `{q,a}` turns, ADR-023) and `context` (free-form app state, ADR-028) are
+  optional and used **only to resolve a terse follow-up** into `resolved_question` — never to ground the
+  answer; `rewritten` says whether that happened, so a native UI can show an "understood as …" line.
+  **Put no personal data in `history`/`context`** — see [`EMBEDDING.md`](EMBEDDING.md).
+- **`faces.json`** — the character spec (a three-channel model: expression · gaze · overlay). A SwiftUI or
+  Jetpack Compose renderer reads the same data the web renderer does; the model is deliberately
+  renderer-neutral. See [`BRAND.md`](BRAND.md) and ADR-010.
+
+Because the contract is engine-agnostic, a native client written this way can also talk to a different
+backend that satisfies the same response schema.
+
+## Non-goals
+
+No native SDKs, no React Native / Capacitor / Flutter package in the engine repo — the contract is the SDK
+(ADR-011). Optional JS-bridge hooks (e.g. haptics on a state change) are parked in `post-v1.md`, to be added
+only if a real app asks for them.

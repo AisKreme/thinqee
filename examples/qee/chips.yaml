@@ -1,0 +1,29 @@
+# Chips — Qee. The suggested questions the widget offers.
+#
+# These are persona content, not engine config: a suggested question only makes sense for the
+# persona answering it. The engine ships none — it reads this file. Pick questions the notes
+# actually cover; a chip that leads to "not in my notes" is a broken promise on the front page.
+#
+#   en / de   → the terminal's opening chips, per language
+#   site      → per-page chips for the corner chat, keyed by page_path. `announce: true` lets the
+#               launcher wave once per session on that page (the only trigger there is).
+
+en:
+  - "How do I set this up?"
+  - "Which agents are there?"
+  - "Why is there no vector database?"
+
+de:
+  - "Wie richte ich das ein?"
+  - "Welche Agenten gibt es?"
+  - "Warum benutzt ihr keine Vektordatenbank?"
+
+# One entry per page the corner chat sits on. The studio's preview stage embeds it on "/", so these
+# are the chips (and the announce wave) you see when you try the corner chat there.
+site:
+  "/":
+    chips:
+      - "How do I put this chat on my own website?"
+      - "Which agents are there?"
+      - "Why is there no vector database?"
+    announce: true

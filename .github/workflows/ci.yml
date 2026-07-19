@@ -1,0 +1,72 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,agents,ingest,api,observability,mcp]"
+      - run: ruff check src tests
+      - run: pytest -q
+
+  types:
+    # Keeps the engine type-clean: pyrightconfig.json is enforced, not aspirational. Pinned so a new
+    # pyright release can't fail an unrelated PR — bump deliberately.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m venv .venv   # pyrightconfig.json resolves imports against ./.venv
+      - run: .venv/bin/pip install -e ".[dev,agents,ingest,api,observability,mcp]"
+      - run: npx --yes pyright@1.1.409
+
+  audit:
+    # Dependency audit (security-checklist item): known-vulnerability scan over the full install.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,agents,ingest,api,observability,mcp]" pip-audit
+      - run: pip-audit
+
+  gate-self-test:
+    # Proves the eval gate catches a deliberately broken refusal. Deterministic — no API key.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[agents]"
+      - run: thinqee eval --self-test --kb examples/qee
+
+  eval-gate:
+    # The real quality gate. Runs only where an AI_API_KEY secret is configured (persona repos).
+    # Free-tier limits make this slow, not flaky — that's fine; a slow honest gate beats a fast one.
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'pull_request' }}
+    env:
+      AI_API_KEY: ${{ secrets.AI_API_KEY }}
+      AI_MODEL: mistral:mistral-medium-latest
+      PERSONA_NAME: Qee
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[agents]"
+      - name: Run eval gate (binary on refusals)
+        if: ${{ env.AI_API_KEY != '' }}
+        run: thinqee eval --mode full --kb examples/qee

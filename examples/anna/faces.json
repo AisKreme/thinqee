@@ -1,0 +1,260 @@
+{
+  "meta": {
+    "version": 3,
+    "character": "neutral",
+    "grid": [
+      140,
+      150
+    ]
+  },
+  "tokens": {
+    "accent": "#9aa4b0",
+    "pupil": "#0b0f14",
+    "bg": "#121821",
+    "stroke_w": 6.5
+  },
+  "geometry": {
+    "paren": {
+      "margin": 22,
+      "curve": 13,
+      "top": 48,
+      "bottom": 104,
+      "w": 5
+    },
+    "eye": {
+      "w": 22,
+      "h": 30,
+      "rx": 7,
+      "gap": 16,
+      "cy": 62
+    },
+    "pupil": {
+      "w": 5,
+      "h": 14,
+      "r_max_ratio": 0.22,
+      "blink_ms": [
+        4000,
+        7000
+      ]
+    },
+    "brow": {
+      "len": 18,
+      "lift": 5,
+      "tilt": 6,
+      "touch_gap": 4,
+      "raise_gap": 7,
+      "w": 4
+    },
+    "mouths": {
+      "line": "M62 98 L78 98",
+      "smile": "M62 97 Q70 104 78 97",
+      "open": "M66 98 a4 4 0 1 0 8 0 a4 4 0 1 0 -8 0",
+      "wave": "M61 98 q3 -3 6 0 q3 3 6 0 q3 -3 6 0",
+      "grin": "M60 96 Q70 107 80 96"
+    }
+  },
+  "expressions": {
+    "idle": {
+      "eyes": "screen",
+      "lids": [
+        1.0,
+        1.0
+      ],
+      "brow": null,
+      "brow_style": "raised",
+      "mouth": "line",
+      "pupil_blink": true,
+      "gaze": "cursor"
+    },
+    "thinking": {
+      "eyes": "screen",
+      "lids": [
+        1.0,
+        1.0
+      ],
+      "brow": null,
+      "brow_style": "raised",
+      "mouth": "line",
+      "pupil_blink": false,
+      "gaze": "scan"
+    },
+    "answered": {
+      "eyes": "screen",
+      "lids": [
+        1.0,
+        1.0
+      ],
+      "brow": null,
+      "brow_style": "raised",
+      "mouth": "smile",
+      "pupil_blink": false,
+      "gaze": "cursor"
+    },
+    "attention": {
+      "eyes": "screen",
+      "lids": [
+        1.0,
+        1.0
+      ],
+      "brow": null,
+      "brow_style": "raised",
+      "mouth": "line",
+      "pupil_blink": true,
+      "gaze": "center",
+      "eye_scale": 1.1
+    },
+    "declined": {
+      "eyes": "screen",
+      "lids": [
+        0.6,
+        0.6
+      ],
+      "brow": null,
+      "brow_style": "skeptical",
+      "mouth": "line",
+      "pupil_blink": false,
+      "gaze": "center"
+    },
+    "no_coverage": {
+      "eyes": "screen",
+      "lids": [
+        1.0,
+        1.0
+      ],
+      "brow": null,
+      "brow_style": "raised",
+      "mouth": "open",
+      "pupil_blink": false,
+      "gaze": "center",
+      "pupil_scale": 1.15,
+      "eye_scale": 1.12
+    },
+    "resting": {
+      "eyes": "screen",
+      "lids": [
+        0.0,
+        0.0
+      ],
+      "brow": null,
+      "brow_style": "raised",
+      "mouth": "line",
+      "pupil_blink": false,
+      "gaze": "none"
+    },
+    "error": {
+      "eyes": "cross",
+      "lids": [
+        1.0,
+        1.0
+      ],
+      "brow": null,
+      "brow_style": "raised",
+      "mouth": "wave",
+      "pupil_blink": false,
+      "gaze": "none"
+    },
+    "happy": {
+      "eyes": "arc",
+      "lids": [
+        1.0,
+        1.0
+      ],
+      "brow": null,
+      "brow_style": "raised",
+      "mouth": "grin",
+      "pupil_blink": false,
+      "gaze": "none"
+    },
+    "wink": {
+      "eyes": "screen",
+      "lids": [
+        1.0,
+        0.0
+      ],
+      "brow": null,
+      "brow_style": "raised",
+      "mouth": "smile",
+      "pupil_blink": false,
+      "gaze": "center"
+    }
+  },
+  "gaze_presets": {
+    "center": [
+      0.0,
+      0.0
+    ],
+    "up": [
+      0.0,
+      -1.0
+    ],
+    "up_right": [
+      0.7,
+      -0.7
+    ],
+    "right": [
+      1.0,
+      0.0
+    ],
+    "down_right": [
+      0.7,
+      0.7
+    ],
+    "down": [
+      0.0,
+      1.0
+    ],
+    "down_left": [
+      -0.7,
+      0.7
+    ],
+    "left": [
+      -1.0,
+      0.0
+    ],
+    "up_left": [
+      -0.7,
+      -0.7
+    ]
+  },
+  "overlays": {
+    "blink": {
+      "ms": 120
+    },
+    "wink": {
+      "ms": 250,
+      "lid": "right",
+      "brow": "left"
+    }
+  },
+  "hats": {},
+  "cli": {
+    "idle": "(o_o)",
+    "thinking": [
+      "(o.o)",
+      "(o.o)"
+    ],
+    "answered": "(o‿o)",
+    "attention": "(o.o)!",
+    "declined": "(o_o)",
+    "no_coverage": "(o.o)?",
+    "resting": "(-_-)",
+    "error": "(x_x)",
+    "happy": "(^_^)",
+    "wink": "(o_-)",
+    "ascii_fallback": {
+      "idle": "(o_o)",
+      "thinking": [
+        "(o.o)",
+        "(o.o)"
+      ],
+      "answered": "(o_o)",
+      "attention": "(o.o)!",
+      "declined": "(o_o)",
+      "no_coverage": "(o.o)?",
+      "resting": "(-_-)",
+      "error": "(x_x)",
+      "happy": "(^_^)",
+      "wink": "(o_-)"
+    }
+  }
+}

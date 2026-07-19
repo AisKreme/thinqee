@@ -1,0 +1,9 @@
+# Logistics — Anna (fixture). Exact facts; the model formats, never paraphrases.
+availability: "2026-09-01"
+notice_period: "3 months"
+location: "Berlin, DE"
+remote: "hybrid, 2 days on-site max"
+languages:
+  - { lang: German, level: native }
+  - { lang: English, level: C1 }
+salary: "You'll get a number in the first call, not before."

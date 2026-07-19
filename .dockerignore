@@ -1,0 +1,13 @@
+.venv/
+data/
+dist/
+docs/
+slices/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.git/
+.env
+.vscode/
+.idea/

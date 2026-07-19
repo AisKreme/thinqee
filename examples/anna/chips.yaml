@@ -1,0 +1,23 @@
+# Chips — Anna (fixture). The suggested questions the widget offers.
+# Persona content, not engine config: these questions only make sense for a persona who runs retros.
+# One chip per lane, so the demo shows craft, values and logistics in three clicks.
+
+en:
+  - "How do you run retros?"
+  - "Do you believe in story points?"
+  - "When are you available?"
+
+de:
+  - "Wie machst du Retros?"
+  - "Was hältst du von Story Points?"
+  - "Wann bist du verfügbar?"
+
+site:
+  "/services":
+    chips:
+      - "What does your services page say about how you work?"
+    announce: false
+  "/booking":
+    chips:
+      - "How does booking work on your website?"
+    announce: true

@@ -1,0 +1,13 @@
+# Logistics — Qee. Exact facts about the project. The model formats them, never paraphrases.
+# Keep the values language-neutral and quotable: the persona answers in the language of the
+# question, and the gate requires a value to appear VERBATIM in the answer. "3.12" survives a
+# German sentence; ">=3.12" does not.
+license: "Apache-2.0"
+package: "thinqee"
+python_minimum: "3.12"
+repository: "https://github.com/AisKreme/thinqee"
+default_model: "mistral:mistral-medium-latest"
+model_backends: "any pydantic-ai provider slug, or any OpenAI-compatible endpoint (Ollama, vLLM, LM Studio, a gateway)"
+price: "Free. It is Apache-2.0-licensed software you run yourself; there is no hosted plan to buy."
+hosting: "Yours. The reference deployment is a single EU VPS with Docker, Caddy and SQLite."
+telemetry: "None. The engine phones home to nothing and downloads no model."

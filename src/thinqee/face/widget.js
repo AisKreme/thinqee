@@ -1,0 +1,928 @@
+(function(){
+const QeeCore = (function () {
+  const STATE_FOR_VERDICT = { answer: "answered", decline: "declined", no_coverage: "no_coverage",
+    budget: "resting", rate_limited: "resting" };
+  const protocol = {
+    async config() {
+      try { return await (await fetch("/api/config")).json(); }
+      catch { return { persona_name: "thinqee", chips: {}, privacy_note: "" }; }
+    },
+    async ask(opts) {
+      const res = await fetch("/api/ask", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: opts.question, mode: opts.mode || "qa", page: opts.page || null,
+          lang: opts.lang || null, contact_email: opts.contactEmail || null,
+          ...(opts.history && opts.history.length ? { history: opts.history } : {}),
+        }),
+      });
+      return res.json();
+    },
+    feedback(opts) {
+      try {
+        fetch("/api/feedback", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            question: opts.question, signal: opts.signal,
+            mode: opts.mode || "qa", page: opts.page || null,
+            rewritten: !!opts.rewritten,
+          }),
+        }).catch(() => {});
+      } catch (e) {  }
+    },
+  };
+  const DEFAULT_LABELS = { thinking: "thinking", answered: "answered", attention: "has a note",
+    declined: "declined", no_coverage: "no answer in notes", resting: "busy", error: "error",
+    happy: "happy", wink: "wink", idle: "" };
+  function mountFace(root, opts) {
+    opts = opts || {};
+    const svg = root.querySelector(".qee");
+    const specEl = root.querySelector("#qee-spec");
+    if (!svg || !specEl) return { state() {}, overlay() {}, wink() {}, acknowledge() {}, destroy() {} };
+    const spec = JSON.parse(specEl.textContent);
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const live = opts.live || root.querySelector("[data-qee-live]");
+    const LABEL = opts.labels || DEFAULT_LABELS;
+    let current = "idle", running = true, idleTimer = 0;
+    const announce = (n) => { if (live) live.textContent = LABEL[n] || ""; };
+    const state = (n) => { current = n; svg.setAttribute("data-expression", n); announce(n); };
+    const overlay = (n) => svg.setAttribute("data-overlay", n || "none");
+    const wink = () => { if (reduce) return; overlay("wink"); setTimeout(() => overlay("none"), spec.winkDur); };
+    const acknowledge = () => { state("answered"); clearTimeout(idleTimer); idleTimer = setTimeout(() => state("idle"), 2500); };
+    const happy = () => { state("happy"); clearTimeout(idleTimer); idleTimer = setTimeout(() => state("idle"), 2500); };
+    (function scheduleBlink() {
+      const lo = spec.blinkMs[0], hi = spec.blinkMs[1];
+      setTimeout(() => {
+        if (running && !reduce && spec.trackStates.indexOf(current) >= 0
+            && svg.getAttribute("data-overlay") === "none") {
+          overlay("blink");
+          setTimeout(() => { if (svg.getAttribute("data-overlay") === "blink") overlay("none"); }, spec.blinkDur);
+        }
+        if (running) scheduleBlink();
+      }, lo + Math.random() * (hi - lo));
+    })();
+    let pointer = null;
+    const onMove = (e) => { pointer = { x: e.clientX, y: e.clientY }; };
+    addEventListener("pointermove", onMove, { passive: true });
+    const setGaze = (a, b, c, d) => {
+      const s = svg.style;
+      s.setProperty("--qee-glx", a.toFixed(2) + "px"); s.setProperty("--qee-gly", b.toFixed(2) + "px");
+      s.setProperty("--qee-grx", c.toFixed(2) + "px"); s.setProperty("--qee-gry", d.toFixed(2) + "px");
+    };
+    let centered = false;
+    (function frame() {
+      if (!running) return;
+      if (!reduce && pointer && spec.trackStates.indexOf(current) >= 0) {
+        const r = svg.getBoundingClientRect();
+        if (r.width) {
+          const V = spec.view || [0, 0, spec.grid[0], spec.grid[1]];
+          const aim = (c) => {
+            const ecx = r.left + ((c[0] - V[0]) / V[2]) * r.width, ecy = r.top + ((c[1] - V[1]) / V[3]) * r.height;
+            let gx = ((pointer.x - ecx) * (V[2] / r.width)) / spec.reach;
+            let gy = ((pointer.y - ecy) * (V[3] / r.height)) / spec.reach;
+            const mag = Math.hypot(gx, gy); if (mag > 1) { gx /= mag; gy /= mag; }
+            return [gx * spec.rMax, gy * spec.rMax];
+          };
+          const l = aim(spec.eyes.l), rr = aim(spec.eyes.r);
+          setGaze(l[0], l[1], rr[0], rr[1]);
+        }
+        centered = false;
+      } else if (!centered) {
+        setGaze(0, 0, 0, 0);
+        centered = true;
+      }
+      requestAnimationFrame(frame);
+    })();
+    const reactToVerdict = (data, o) => {
+      o = o || {};
+      state(STATE_FOR_VERDICT[data.verdict] || "answered");
+      if (data.cached) wink();
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => state("idle"), o.idleAfter || 8000);
+    };
+    return {
+      state, overlay, wink, acknowledge, happy, reactToVerdict,
+      destroy() { running = false; clearTimeout(idleTimer); removeEventListener("pointermove", onMove); },
+    };
+  }
+  return { protocol, mountFace, STATE_FOR_VERDICT };
+})();
+(function () {
+  const { protocol, mountFace } = QeeCore;
+  const mermaidTheme = (node) => {
+    try {
+      const c = getComputedStyle(node).backgroundColor.match(/\d+/g);
+      if (c) { const [r, g, b] = c.map(Number); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.5 ? "default" : "dark"; }
+    } catch (e) {  }
+    return "dark";
+  };
+  const CSS = `
+:host {
+  --qee-accent: #e8873c; --qee-fg: #d7e0ea; --qee-dim: #7d8b9c;
+  --qee-bg: #0b0f14; --qee-surface: #121821; --qee-border: #223042;
+  --qee-pupil: #0b0f14;
+  --qee-radius: 12px;                    
+  --qee-space-1: 8px; --qee-space-2: 14px; --qee-space-3: 20px;
+  --qee-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --qee-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --qee-font: var(--qee-font-mono);
+  --qee-msg-bg: var(--qee-surface); --qee-msg-fg: var(--qee-fg);
+  --qee-face-size: 56px;                 
+  display: block; color: var(--qee-fg); font-family: var(--qee-font);
+  background: var(--qee-bg); border: 1px solid var(--qee-border);
+  border-radius: var(--qee-radius); overflow: hidden;
+}
+* { box-sizing: border-box; }
+.qee-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.wrap { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; }
+.bar { display: flex; align-items: center; gap: var(--qee-space-2);
+  padding: 12px var(--qee-space-3); border-bottom: 1px solid var(--qee-border); }
+.bar .qee-face { width: var(--qee-face-size); height: auto; max-height: 46px; flex: 0 0 auto; }
+.htext { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+h1 { font-size: 14px; margin: 0; font-weight: 600; letter-spacing: .3px; }
+.sub { color: var(--qee-dim); font-size: 11px; }
+.dots { display: flex; gap: 5px; flex: 0 0 auto; }
+.dots i { width: 8px; height: 8px; background: var(--qee-border); display: block; }
+.body { display: flex; flex-direction: column; gap: var(--qee-space-2); padding: var(--qee-space-3); }
+.chips { display: flex; flex-wrap: wrap; gap: var(--qee-space-1); }
+.chip, .send { font: inherit; cursor: pointer; }
+.chip { background: transparent; color: var(--qee-fg); border: 1px solid var(--qee-border);
+  border-radius: 6px; padding: 8px 12px 8px 10px; font-size: 13px; line-height: 1.2; min-height: 38px; }
+.chip::before { content: "> "; color: var(--qee-accent); }
+.chip:hover { border-color: var(--qee-accent); }
+form { display: flex; gap: var(--qee-space-1); }
+form[hidden] { display: none; }
+.prompt { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px;
+  background: var(--qee-bg); border: 1px solid var(--qee-border); border-radius: 6px; padding: 0 12px; }
+.prompt::before { content: ">"; color: var(--qee-accent); font-weight: 700; flex: 0 0 auto; }
+.prompt:focus-within { border-color: var(--qee-accent); }
+input[type=text] { flex: 1; min-width: 0; background: transparent; color: var(--qee-fg);
+  border: 0; padding: 12px 0; font: inherit; font-size: 15px; }
+input[type=text]:focus-visible { outline: none; }
+.send { flex: 0 0 auto; width: 46px; display: grid; place-items: center;
+  background: var(--qee-surface); color: var(--qee-accent); border: 1px solid var(--qee-border);
+  border-radius: 6px; font-size: 17px; }
+.send:hover { border-color: var(--qee-accent); }
+:focus-visible { outline: 2px solid var(--qee-accent); outline-offset: 2px; }
+.card { background: var(--qee-msg-bg); color: var(--qee-msg-fg); border: 1px solid var(--qee-border);
+  border-left: 2px solid var(--qee-accent); border-radius: 6px; padding: var(--qee-space-2) 16px; }
+.badge { font-family: var(--qee-font-mono); font-size: 11px; letter-spacing: .3px; color: var(--qee-dim); }
+.cache { font-family: var(--qee-font-mono); font-size: 11px; color: var(--qee-dim); margin-left: 8px; }
+.answer { margin: 8px 0 0; white-space: pre-wrap; line-height: 1.5; font-size: 15px; }
+.meta { margin-top: 12px; color: var(--qee-dim); font-size: 12px;
+  border-top: 1px dashed var(--qee-border); padding-top: 10px; }
+.meta a, .src { color: var(--qee-accent); } a.src { cursor: pointer; }
+.mailto { color: var(--qee-accent); text-decoration: none; }
+.privacy { color: var(--qee-dim); font-size: 11px; margin: 0; }
+.privacy[hidden] { display: none; }
+.ai-note { color: var(--qee-dim); font-size: 11px; margin: 0 0 6px; }
+.ai-note[hidden] { display: none; }
+.thinking::after { content: "▍"; animation: qee-cursor 1s steps(2) infinite; }
+@keyframes qee-cursor { 50% { opacity: 0; } }
+.fb { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
+.fb-b { display: inline-flex; padding: 3px; background: none; border: 0; cursor: pointer;
+  color: var(--qee-dim); border-radius: 4px; }
+.fb-b:hover:not(:disabled) { color: var(--qee-accent); }
+.fb-b:disabled { opacity: .4; cursor: default; }
+.fb-i { display: inline-block; width: 7px; height: 7px; border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor; }
+.fb-i.up { transform: rotate(-135deg); margin-top: 3px; }
+.fb-i.down { transform: rotate(45deg); margin-bottom: 3px; }
+.fb-q { color: var(--qee-dim); font-size: 12px; margin-right: 2px; }
+.fb-msg { color: var(--qee-dim); font-size: 12px; }
+pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 6px; overflow-x: auto; }
+@media (prefers-reduced-motion: reduce) { .thinking::after { animation: none; } }
+`;
+  const FACE = `<!-- qee:begin --><span class="qee-face"><svg class="qee" xmlns="http://www.w3.org/2000/svg" viewBox="8.95 25.75 122.1 85.5" data-expression="idle" data-overlay="none" aria-hidden="true"><path class="qee-paren" d="M22 48 Q9 76 22 104"/><path class="qee-paren" d="M118 48 Q131 76 118 104"/><g class="qee-eye qee-eye-l"><rect class="qee-screen" x="40" y="47" width="22" height="30" rx="7"/><rect class="qee-pupil" x="48.5" y="55" width="5" height="14" rx="1.67"/><rect class="qee-lid" x="39.4" y="46.4" width="23.2" height="0"/></g><g class="qee-eye qee-eye-r"><rect class="qee-screen" x="78" y="47" width="22" height="30" rx="7"/><rect class="qee-pupil" x="86.5" y="55" width="5" height="14" rx="1.67"/><rect class="qee-lid" x="77.4" y="46.4" width="23.2" height="0"/></g><path class="qee-cross qee-cross-l" d="M40 47 L62 77 M62 47 L40 77"/><path class="qee-cross qee-cross-r" d="M78 47 L100 77 M100 47 L78 77"/><path class="qee-arc qee-arc-l" d="M40 65.6 Q51 49.4 62 65.6"/><path class="qee-arc qee-arc-r" d="M78 65.6 Q89 49.4 100 65.6"/><path class="qee-brow qee-brow-rl" d="M42 36 Q51 31 60 36"/><path class="qee-brow qee-brow-rr" d="M80 36 Q89 31 98 36"/><path class="qee-brow qee-brow-sl" d="M40 37 Q49 38 58 43"/><path class="qee-brow qee-brow-sr" d="M78 37 Q87 38 96 43"/><path class="qee-mouth qee-mouth-line" d="M62 98 L78 98"/><path class="qee-mouth qee-mouth-smile" d="M62 97 Q70 104 78 97"/><path class="qee-mouth qee-mouth-open" d="M66 98 a4 4 0 1 0 8 0 a4 4 0 1 0 -8 0"/><path class="qee-mouth qee-mouth-wave" d="M61 98 q3 -3 6 0 q3 3 6 0 q3 -3 6 0"/><path class="qee-mouth qee-mouth-grin" d="M60 96 Q70 107 80 96"/><g class="qee-hat" aria-hidden="true"></g></svg></span><style>.qee-face{display:inline-block;width:44px;aspect-ratio:122.1/85.5;flex:0 0 auto}.qee-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.qee{width:100%;height:100%;overflow:visible}.qee-paren,.qee-mouth,.qee-cross,.qee-arc{fill:none;stroke:var(--qee-accent,#e8873c);stroke-width:6.5;stroke-linecap:round;stroke-linejoin:round}.qee-brow{fill:none;stroke:var(--qee-accent,#e8873c);stroke-width:4;stroke-linecap:round;stroke-linejoin:round;opacity:0;transition:opacity .15s}.qee-screen{fill:var(--qee-accent,#e8873c)}.qee-pupil{fill:var(--qee-pupil,#0b0f14);transform-box:fill-box;transform-origin:center;transition:transform .12s}.qee-lid{fill:var(--qee-bg,#121821);transition:height .18s}.qee-eye{transition:transform .18s}.qee-eye-l{transform-origin:51px 62px}.qee-eye-r{transform-origin:89px 62px}.qee-eye-l .qee-pupil{transform:translate(var(--qee-glx,0px),var(--qee-gly,0px)) scale(var(--qee-ps,1))}.qee-eye-r .qee-pupil{transform:translate(var(--qee-grx,0px),var(--qee-gry,0px)) scale(var(--qee-ps,1))}.qee-mouth,.qee-cross,.qee-arc{opacity:0;transition:opacity .15s}.qee[data-expression="idle"] .qee-mouth-line{opacity:1}.qee[data-expression="thinking"] .qee-mouth-line{opacity:1}.qee[data-expression="answered"] .qee-mouth-smile{opacity:1}.qee[data-expression="attention"] .qee-mouth-line{opacity:1}.qee[data-expression="attention"] .qee-eye{transform:scale(1.1)}.qee[data-expression="attention"] .qee-brow-rl{opacity:1}.qee[data-expression="attention"] .qee-brow-rr{opacity:1}.qee[data-expression="declined"] .qee-mouth-line{opacity:1}.qee[data-expression="declined"] .qee-eye-l .qee-lid{height:12px}.qee[data-expression="declined"] .qee-brow-sl{opacity:1}.qee[data-expression="no_coverage"] .qee-mouth-open{opacity:1}.qee[data-expression="no_coverage"] .qee-eye{transform:scale(1.12)}.qee[data-expression="no_coverage"]{--qee-ps:1.15}.qee[data-expression="resting"] .qee-mouth-line{opacity:1}.qee[data-expression="resting"] .qee-eye-l .qee-lid{height:23.5px}.qee[data-expression="resting"] .qee-eye-r .qee-lid{height:23.5px}.qee[data-expression="resting"] .qee-pupil{opacity:0}.qee[data-expression="error"] .qee-mouth-wave{opacity:1}.qee[data-expression="error"] .qee-screen,.qee[data-expression="error"] .qee-lid,.qee[data-expression="error"] .qee-pupil{opacity:0}.qee[data-expression="error"] .qee-cross{opacity:1}.qee[data-expression="happy"] .qee-mouth-grin{opacity:1}.qee[data-expression="happy"] .qee-screen,.qee[data-expression="happy"] .qee-lid,.qee[data-expression="happy"] .qee-pupil{opacity:0}.qee[data-expression="happy"] .qee-arc{opacity:1}.qee[data-expression="wink"] .qee-mouth-smile{opacity:1}.qee[data-expression="wink"] .qee-eye-r .qee-lid{height:23.5px}.qee[data-expression="wink"] .qee-brow-rl{opacity:1}.qee[data-overlay="blink"] .qee-lid{height:23.5px}.qee[data-overlay="wink"] .qee-eye-r .qee-lid{height:23.5px}.qee[data-overlay="wink"] .qee-brow-rl{opacity:1}.qee[data-expression="thinking"] .qee-pupil{animation:qee-scan 1300ms steps(1) infinite}.qee[data-expression="thinking"] .qee-brow-rl{animation:qee-flick-l 1300ms steps(1) infinite}.qee[data-expression="thinking"] .qee-brow-rr{animation:qee-flick-r 1300ms steps(1) infinite}@keyframes qee-scan{0%,50%{transform:translateX(-3.39px)}50.01%,100%{transform:translateX(3.39px)}}@keyframes qee-flick-l{0%,50%{opacity:1}50.01%,100%{opacity:0}}@keyframes qee-flick-r{0%,50%{opacity:0}50.01%,100%{opacity:1}}@media (prefers-reduced-motion:reduce){.qee *{transition:none!important;animation:none!important}.qee[data-expression="thinking"] .qee-brow-rl{opacity:1}}</style><script type="application/json" id="qee-spec">{"grid":[140,150],"view":[8.95,25.75,122.1,85.5],"eyes":{"l":[51.0,62.0],"r":[89.0,62.0]},"rMax":4.84,"reach":40.0,"blinkMs":[4000,7000],"blinkDur":120,"winkDur":250,"trackStates":["idle","answered"]}</script><!-- qee:end -->`;
+  const HTML = `<style>${CSS}</style>
+<div class="wrap">
+  <div class="bar">${FACE}
+    <span class="htext"><h1 class="name">…</h1><span class="sub"></span></span>
+    <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+  <div class="body">
+    <span class="qee-sr" data-qee-live aria-live="polite"></span>
+    <p class="ai-note" hidden></p>
+    <div class="chips" role="group" aria-label="suggested questions"></div>
+    <form autocomplete="off">
+      <label class="qee-sr" for="qee-q">Your question</label>
+      <span class="prompt"><input id="qee-q" type="text" maxlength="500" placeholder="ask a question…" /></span>
+      <button class="send" type="submit" aria-label="send"><span aria-hidden="true">↵</span></button>
+    </form>
+    <div class="out" role="log" aria-live="polite" aria-atomic="false"></div>
+    <p class="privacy"></p>
+  </div>
+</div>`;
+  const T = {
+    en: { thinking: "thinking", err: "Connection hiccup — try again.",
+      ask: "ask the real human →", srcs: "sources", ph: "ask a question…",
+      helpful: "helpful", unhelpful: "not helpful", noted: "Noted — this goes to the owner.",
+      fb_prompt: "Was this helpful?",
+      cached: "cache ✓", tagline: "answers only from verified notes",
+      ai_notice: "You're talking to an AI — answers come only from signed notes." },
+  };
+  const esc = (s) => String(s).replace(/[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  class QeeTerminal extends HTMLElement {
+    connectedCallback() {
+      if (this._up) return;
+      this._up = true;
+      const root = this.attachShadow({ mode: "open" });
+      root.innerHTML = HTML;
+      this._root = root;
+      this._langPref = (this.getAttribute("lang") || navigator.language || "en").toLowerCase().slice(0, 2);
+      this._lang = this._langPref;
+      this._t = T.en;
+      this._srcMode = (this.getAttribute("sources-display") || "paths").toLowerCase();
+      this._freetext = this.getAttribute("freetext") !== "false";   // Q5.1: chips-only parity with the chat
+      this._tagline = this.getAttribute("tagline");                  // Q5.1: per-embed tagline override
+      this._privacy = this.getAttribute("privacy");                  // Q5.2: per-embed privacy note (""=hide)
+      this.face = mountFace(root, { live: root.querySelector("[data-qee-live]") });
+      root.querySelector("form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const v = root.querySelector("#qee-q").value.trim();
+        if (v) this._submit(v);
+      });
+      root.addEventListener("click", (e) => {
+        const a = e.target.closest("a[data-qee-src]");
+        if (!a) return;
+        e.preventDefault();
+        const handled = !this.dispatchEvent(new CustomEvent("qee:source",
+          { detail: { href: a.href, title: a.textContent }, bubbles: true, composed: true, cancelable: true }));
+        if (!handled) window.open(a.href, "_blank", "noopener");
+      });
+      this._boot();
+    }
+    disconnectedCallback() {
+      if (this.face) this.face.destroy();
+    }
+    async _boot() {
+      const root = this._root, cfg = await protocol.config();
+      this._cfg = cfg;
+      this._lang = (cfg.strings && cfg.strings[this._langPref]) ? this._langPref : "en";
+      this._t = Object.assign({}, T.en, (cfg.strings && cfg.strings[this._lang]) || {});
+      root.querySelector(".name").textContent = cfg.persona_name;
+      root.querySelector(".sub").textContent = this._tagline || this._t.tagline;
+      let aiSeen = null;
+      try { aiSeen = sessionStorage.getItem("qee-ai-noticed"); } catch {  }
+      if (!aiSeen) {
+        const an = root.querySelector(".ai-note");
+        an.textContent = this._t.ai_notice; an.hidden = false;
+        try { sessionStorage.setItem("qee-ai-noticed", "1"); } catch {  }
+      }
+      root.querySelector("#qee-q").placeholder = this._t.ph;
+      const priv = root.querySelector(".privacy");
+      const note = this._privacy != null ? this._privacy : (cfg.privacy_note || "");
+      if (note) priv.innerHTML = esc(note); else priv.hidden = true;
+      if (!this._freetext) root.querySelector("form").hidden = true;  // chips-only mode
+      const chips = (cfg.chips && cfg.chips[this._lang]) || (cfg.chips && cfg.chips.en) || [];
+      const box = root.querySelector(".chips");
+      chips.forEach((c) => {
+        const b = document.createElement("button");
+        b.className = "chip"; b.type = "button"; b.textContent = c;
+        b.addEventListener("click", () => this._submit(c));
+        box.appendChild(b);
+      });
+    }
+    async _submit(question) {
+      const root = this._root, t = this._t, out = root.querySelector(".out");
+      out.innerHTML = `<div class="card"><span class="answer thinking">${t.thinking}</span></div>`;
+      this.face.state("thinking");
+      let data;
+      try {
+        data = await protocol.ask({ question, lang: this._lang });
+      } catch {
+        out.innerHTML = this._card({ answer: t.err, verdict: "error" });
+        this.face.state("error");
+        return;
+      }
+      out.innerHTML = this._card(data);
+      this.face.reactToVerdict(data);
+      this._wireFeedback(out, question);
+      this._mermaid(out);
+    }
+    _wireFeedback(scope, question) {
+      const row = scope.querySelector("[data-qee-fb]");
+      if (!row) return;
+      const vote = (signal) => {
+        row.querySelectorAll(".fb-b").forEach((b) => { b.disabled = true; });
+        protocol.feedback({ question, signal });
+        if (signal === "up") { this.face.happy(); }
+        else { this.face.acknowledge(); row.querySelector("[data-fb-msg]").textContent = this._t.noted; }
+      };
+      row.querySelectorAll(".fb-b").forEach(
+        (b) => b.addEventListener("click", () => vote(b.getAttribute("data-fb"))));
+    }
+    _card(d) {
+      const badge = `<span class="badge">[${esc(d.verdict)}]</span>`
+        + (d.cached ? `<span class="cache">${esc(this._t.cached)}</span>` : "");
+      let meta = "";
+      if (this._srcMode !== "none" && d.sources && d.sources.length) {
+        const inner = this._srcMode === "links"
+          ? d.sources.map((s) => s.href
+              ? `<a class="src" data-qee-src href="${esc(s.href)}">${esc(s.title)}</a>`
+              : `<span class="src">${esc(s.title)}</span>`).join(", ")
+          : d.sources.map((s) => esc(s.path)).join(", ");
+        meta += `${this._t.srcs}: ${inner}<br>`;
+      }
+      const mailto = this._cfg && this._cfg.mailto
+        ? `<a class="mailto" href="mailto:${esc(this._cfg.mailto)}">${this._t.ask}</a>` : "";
+      const fb = d.verdict === "answer" ? `<div class="fb" data-qee-fb>
+        <span class="fb-q">${esc(this._t.fb_prompt)}</span>
+        <button type="button" class="fb-b" data-fb="up" aria-label="${esc(this._t.helpful)}"><i class="fb-i up"></i></button>
+        <button type="button" class="fb-b" data-fb="down" aria-label="${esc(this._t.unhelpful)}"><i class="fb-i down"></i></button>
+        <span class="fb-msg" data-fb-msg></span></div>` : "";
+      return `<div class="card">${badge}
+        <div class="answer">${this._body(d.answer)}</div>
+        <div class="meta">${meta}${mailto}</div>${fb}</div>`;
+    }
+    _body(text) {
+      const parts = String(text).split(/```mermaid\n?/);
+      if (parts.length === 1) return esc(text);
+      let html = esc(parts[0]);
+      for (let i = 1; i < parts.length; i++) {
+        const [code, ...rest] = parts[i].split("```");
+        html += `<pre class="mermaid">${esc(code)}</pre>` + esc(rest.join("```"));
+      }
+      return html;
+    }
+    async _mermaid(scope) {
+      const nodes = scope.querySelectorAll("pre.mermaid");
+      if (!nodes.length) return;
+      try {
+        const m = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
+        m.default.initialize({ startOnLoad: false, theme: mermaidTheme(nodes[0]) });
+        await m.default.run({ nodes });
+      } catch {  }
+    }
+  }
+  if (!customElements.get("qee-terminal")) customElements.define("qee-terminal", QeeTerminal);
+})();
+(function () {
+  const { protocol, mountFace } = QeeCore;
+  const mermaidTheme = (node) => {
+    try {
+      const c = getComputedStyle(node).backgroundColor.match(/\d+/g);
+      if (c) { const [r, g, b] = c.map(Number); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.5 ? "default" : "dark"; }
+    } catch (e) {  }
+    return "dark";
+  };
+  const PANEL_OFF = "translateY(12px) scale(.96)";   // the open/close morph's away-state (rise + slight scale)
+  const CSS = `
+:host {
+  --qee-accent: #e8873c; --qee-fg: #d7e0ea; --qee-dim: #7d8b9c;
+  --qee-bg: #0b0f14; --qee-surface: #121821; --qee-border: #223042;
+  --qee-pupil: #0b0f14;
+  --qee-radius: 10px;
+  --qee-divider: 1px dashed var(--qee-border);           
+  --qee-panel-shadow: 0 12px 40px rgba(0,0,0,.4);        
+  --qee-panel-w: 384px; --qee-panel-h: 600px;            
+  --qee-space-1: 8px; --qee-space-2: 12px; --qee-space-3: 18px;   
+  --qee-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --qee-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --qee-font: var(--qee-font-mono);
+  --qee-msg-bg: var(--qee-surface); --qee-msg-fg: var(--qee-fg);
+  --qee-launcher-inset-x: 20px; --qee-launcher-inset-y: 20px;
+  --qee-launcher-tilt: -3deg; --qee-launcher-surface: var(--qee-surface);
+  --qee-launcher-radius: 4px;                 
+  --qee-launcher-shadow: 0 6px 20px rgba(0,0,0,.28);
+  --qee-badge-offset: 4px;                    
+  --qee-launcher-size: 68px;                  
+  --qee-face-size: 52px;                      
+  --qee-launcher-face-size: 52px;             
+  font-family: var(--qee-font); color: var(--qee-fg);
+}
+* { box-sizing: border-box; }
+.qee-sr { position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; }
+.launcher { position: fixed; z-index: 2147483000;
+  right: calc(var(--qee-launcher-inset-x) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--qee-launcher-inset-y) + env(safe-area-inset-bottom, 0px));
+  width: var(--qee-launcher-size, 68px); height: var(--qee-launcher-size, 68px);
+  min-width: 48px; min-height: 48px; padding: 5px;
+  border-radius: 999px; border: 1px solid var(--qee-border); background: var(--qee-surface);
+  cursor: pointer; box-shadow: var(--qee-launcher-shadow); display: grid; place-items: center;
+  touch-action: none; transition: opacity .18s ease; }   
+.launcher:hover { border-color: var(--qee-accent); }
+.launcher .qee-face { width: min(var(--qee-launcher-face-size, 52px), 86%); height: auto; }
+.launcher.note { width: var(--qee-launcher-size, 68px); height: var(--qee-launcher-size, 68px); padding: 6px;
+  border-radius: var(--qee-launcher-radius); background: var(--qee-launcher-surface);
+  transform: rotate(var(--qee-launcher-tilt));
+  box-shadow: var(--qee-launcher-shadow, 3px 6px 14px rgba(0,0,0,.22)); }
+.launcher.fold-top-left::after, .launcher.fold-top-right::after,
+.launcher.fold-bottom-left::after, .launcher.fold-bottom-right::after { content: ""; position: absolute;
+  width: 15px; height: 15px; background: var(--qee-bg); box-shadow: -1px -1px 2px rgba(0,0,0,.18) inset; }
+.launcher.fold-top-left::after { top: 0; left: 0; clip-path: polygon(0 0, 100% 0, 0 100%);
+  border-top-left-radius: var(--qee-launcher-radius); }
+.launcher.fold-top-right::after { top: 0; right: 0; clip-path: polygon(0 0, 100% 0, 100% 100%);
+  border-top-right-radius: var(--qee-launcher-radius); }
+.launcher.fold-bottom-left::after { bottom: 0; left: 0; clip-path: polygon(0 0, 0 100%, 100% 100%);
+  border-bottom-left-radius: var(--qee-launcher-radius); }
+.launcher.fold-bottom-right::after { bottom: 0; right: 0; clip-path: polygon(100% 0, 0 100%, 100% 100%);
+  border-bottom-right-radius: var(--qee-launcher-radius); }
+.launcher.dragging { box-shadow: 0 14px 34px rgba(0,0,0,.4); cursor: grabbing; }
+.launcher.side-left, .panel.side-left { right: auto;
+  left: calc(var(--qee-launcher-inset-x) + env(safe-area-inset-left, 0px)); }
+.badge { position: absolute; width: 12px; height: 12px; border-radius: 999px;
+  background: var(--qee-accent); border: 2px solid var(--qee-surface); }
+.badge.bc-top-left { top: var(--qee-badge-offset); left: var(--qee-badge-offset); }
+.badge.bc-top-right { top: var(--qee-badge-offset); right: var(--qee-badge-offset); }
+.badge.bc-bottom-left { bottom: var(--qee-badge-offset); left: var(--qee-badge-offset); }
+.badge.bc-bottom-right { bottom: var(--qee-badge-offset); right: var(--qee-badge-offset); }
+.badge[hidden] { display: none; }
+.panel { position: fixed; z-index: 2147483000; display: flex; flex-direction: column;
+  right: calc(var(--qee-launcher-inset-x) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--qee-launcher-inset-y) + env(safe-area-inset-bottom, 0px));
+  width: min(var(--qee-panel-w, 384px), calc(100vw - 32px));
+  max-height: min(var(--qee-panel-h, 600px), calc(100vh - 40px));
+  max-height: min(var(--qee-panel-h, 600px), calc(100dvh - 40px));
+  background: var(--qee-bg); border: 1px solid var(--qee-border);
+  border-radius: var(--qee-radius); box-shadow: var(--qee-panel-shadow); overflow: hidden;
+  transform-origin: bottom right; transform: translateZ(0); }
+.panel.side-left { transform-origin: bottom left; }
+.panel.animating { transition: transform .22s cubic-bezier(.2,.8,.2,1), opacity .16s ease; }
+.panel[hidden] { display: none; }
+.phead { position: relative; display: flex; align-items: center; gap: var(--qee-space-2);
+  padding: var(--qee-space-2) 16px; }
+.phead::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 0;
+  border-bottom: var(--qee-divider); }
+.phead .qee-face { width: var(--qee-face-size); height: auto; max-height: 46px; flex: 0 0 auto; }
+.htext { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.wordmark { font-size: 14px; font-weight: 600; letter-spacing: .3px; }
+.subline { color: var(--qee-dim); font-size: 11px; line-height: 1.3; }
+.close { margin-left: auto; background: none; border: 0; color: var(--qee-dim); cursor: pointer;
+  font-size: 20px; line-height: 1; width: 32px; height: 32px; border-radius: var(--qee-radius); flex: 0 0 auto; }
+.close:hover { color: var(--qee-fg); background: var(--qee-surface); }
+.chips { display: flex; flex-wrap: wrap; gap: var(--qee-space-1); margin-bottom: var(--qee-space-1); }
+.chips:empty { display: none; }
+.chip, .send { font: inherit; cursor: pointer; }
+.chip { background: transparent; color: var(--qee-fg); border: 1px solid var(--qee-border);
+  border-radius: var(--qee-radius); padding: 7px 12px; font-size: 14px; line-height: 1.3; min-height: 36px; }
+.chip:hover { border-color: var(--qee-accent); }
+.msgs { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: var(--qee-space-2) 16px; display: flex; flex-direction: column; gap: var(--qee-space-2);
+  scrollbar-width: thin; scrollbar-color: var(--qee-border) transparent; }
+.msgs::-webkit-scrollbar { width: 10px; }
+.msgs::-webkit-scrollbar-thumb { background: var(--qee-border); border-radius: 999px;
+  border: 3px solid transparent; background-clip: padding-box; }
+.msgs::-webkit-scrollbar-thumb:hover { background: var(--qee-dim); }
+.msgs::-webkit-scrollbar-track { background: transparent; }
+.q { align-self: flex-end; background: var(--qee-surface); color: var(--qee-fg);
+  border-radius: var(--qee-radius); padding: 8px 12px; font-size: 14px; max-width: 85%; }
+.card { background: var(--qee-msg-bg); color: var(--qee-msg-fg); border: 1px solid var(--qee-border);
+  border-radius: var(--qee-radius); padding: var(--qee-space-2) 14px; max-width: 95%; }
+.badge-v { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; padding: 2px 8px;
+  border-radius: var(--qee-radius); border: 1px solid var(--qee-border); color: var(--qee-dim); }
+.cache { font-size: 11px; color: var(--qee-dim); margin-left: 8px; }
+.understood { margin: 8px 0 0; color: var(--qee-dim); font-size: 12px; font-style: italic; }
+.answer { margin: 8px 0 0; white-space: pre-wrap; line-height: 1.5; font-size: 14px; }
+.meta { margin-top: 10px; color: var(--qee-dim); font-size: 12px;
+  border-top: var(--qee-divider); padding-top: 8px; }
+.meta a, .src { color: var(--qee-accent); }
+a.src { cursor: pointer; }
+.mailto { color: var(--qee-accent); text-decoration: none; }
+.fb { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
+.fb-b { display: inline-flex; padding: 3px; background: none; border: 0; cursor: pointer;
+  color: var(--qee-dim); border-radius: 4px; }
+.fb-b:hover:not(:disabled) { color: var(--qee-accent); }
+.fb-b:disabled { opacity: .4; cursor: default; }
+.fb-i { display: inline-block; width: 7px; height: 7px; border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor; }
+.fb-i.up { transform: rotate(-135deg); margin-top: 3px; }
+.fb-i.down { transform: rotate(45deg); margin-bottom: 3px; }
+.fb-q { color: var(--qee-dim); font-size: 12px; margin-right: 2px; }
+.fb-msg { color: var(--qee-dim); font-size: 12px; }
+form { position: relative; display: flex; gap: var(--qee-space-1); padding: var(--qee-space-2) 16px;
+  padding-bottom: calc(var(--qee-space-2) + env(safe-area-inset-bottom, 0px)); }
+form::before { content: ""; position: absolute; left: 16px; right: 16px; top: 0;
+  border-top: var(--qee-divider); }
+form[hidden] { display: none; }
+input[type=text] { flex: 1; min-width: 0; background: var(--qee-surface); color: var(--qee-fg);
+  border: 1px solid var(--qee-border); border-radius: var(--qee-radius);
+  padding: 9px 12px; font: inherit; font-size: 14px; min-height: 40px; }
+.send { flex: 0 0 auto; width: 40px; height: 40px; display: grid; place-items: center;
+  background: var(--qee-surface); color: var(--qee-accent); border: 1px solid var(--qee-border);
+  border-radius: var(--qee-radius); font-size: 16px; line-height: 1; }
+.send:hover { border-color: var(--qee-accent); }
+.privacy { margin: 0; padding: 0 16px var(--qee-space-2); color: var(--qee-dim); font-size: 11px; }
+.privacy[hidden] { display: none; }
+.ai-note { margin: 0 0 var(--qee-space-2); color: var(--qee-dim); font-size: 11px; }
+.ai-note[hidden] { display: none; }
+:focus-visible { outline: 2px solid var(--qee-accent); outline-offset: 2px; }
+input[type=text]:focus-visible { outline: none; border-color: var(--qee-accent); }
+.thinking::after { content: "▍"; animation: qee-cursor 1s steps(2) infinite; }
+@keyframes qee-cursor { 50% { opacity: 0; } }
+pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; overflow-x: auto; }
+@media (max-width: 480px) {
+  .panel, .panel.side-left { right: 0; left: 0; bottom: 0; width: 100vw; max-width: 100vw;
+    max-height: min(88dvh, var(--qee-vvh, 88dvh)); border-radius: var(--qee-radius) var(--qee-radius) 0 0;
+    transform-origin: bottom center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .thinking::after { animation: none; }
+  .panel.animating { transition: opacity .12s ease; }
+  .launcher.dragging { transform: none; }
+}
+`;
+  const FACE = `<!-- qee:begin --><span class="qee-face"><svg class="qee" xmlns="http://www.w3.org/2000/svg" viewBox="8.95 25.75 122.1 85.5" data-expression="idle" data-overlay="none" aria-hidden="true"><path class="qee-paren" d="M22 48 Q9 76 22 104"/><path class="qee-paren" d="M118 48 Q131 76 118 104"/><g class="qee-eye qee-eye-l"><rect class="qee-screen" x="40" y="47" width="22" height="30" rx="7"/><rect class="qee-pupil" x="48.5" y="55" width="5" height="14" rx="1.67"/><rect class="qee-lid" x="39.4" y="46.4" width="23.2" height="0"/></g><g class="qee-eye qee-eye-r"><rect class="qee-screen" x="78" y="47" width="22" height="30" rx="7"/><rect class="qee-pupil" x="86.5" y="55" width="5" height="14" rx="1.67"/><rect class="qee-lid" x="77.4" y="46.4" width="23.2" height="0"/></g><path class="qee-cross qee-cross-l" d="M40 47 L62 77 M62 47 L40 77"/><path class="qee-cross qee-cross-r" d="M78 47 L100 77 M100 47 L78 77"/><path class="qee-arc qee-arc-l" d="M40 65.6 Q51 49.4 62 65.6"/><path class="qee-arc qee-arc-r" d="M78 65.6 Q89 49.4 100 65.6"/><path class="qee-brow qee-brow-rl" d="M42 36 Q51 31 60 36"/><path class="qee-brow qee-brow-rr" d="M80 36 Q89 31 98 36"/><path class="qee-brow qee-brow-sl" d="M40 37 Q49 38 58 43"/><path class="qee-brow qee-brow-sr" d="M78 37 Q87 38 96 43"/><path class="qee-mouth qee-mouth-line" d="M62 98 L78 98"/><path class="qee-mouth qee-mouth-smile" d="M62 97 Q70 104 78 97"/><path class="qee-mouth qee-mouth-open" d="M66 98 a4 4 0 1 0 8 0 a4 4 0 1 0 -8 0"/><path class="qee-mouth qee-mouth-wave" d="M61 98 q3 -3 6 0 q3 3 6 0 q3 -3 6 0"/><path class="qee-mouth qee-mouth-grin" d="M60 96 Q70 107 80 96"/><g class="qee-hat" aria-hidden="true"></g></svg></span><style>.qee-face{display:inline-block;width:44px;aspect-ratio:122.1/85.5;flex:0 0 auto}.qee-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.qee{width:100%;height:100%;overflow:visible}.qee-paren,.qee-mouth,.qee-cross,.qee-arc{fill:none;stroke:var(--qee-accent,#e8873c);stroke-width:6.5;stroke-linecap:round;stroke-linejoin:round}.qee-brow{fill:none;stroke:var(--qee-accent,#e8873c);stroke-width:4;stroke-linecap:round;stroke-linejoin:round;opacity:0;transition:opacity .15s}.qee-screen{fill:var(--qee-accent,#e8873c)}.qee-pupil{fill:var(--qee-pupil,#0b0f14);transform-box:fill-box;transform-origin:center;transition:transform .12s}.qee-lid{fill:var(--qee-bg,#121821);transition:height .18s}.qee-eye{transition:transform .18s}.qee-eye-l{transform-origin:51px 62px}.qee-eye-r{transform-origin:89px 62px}.qee-eye-l .qee-pupil{transform:translate(var(--qee-glx,0px),var(--qee-gly,0px)) scale(var(--qee-ps,1))}.qee-eye-r .qee-pupil{transform:translate(var(--qee-grx,0px),var(--qee-gry,0px)) scale(var(--qee-ps,1))}.qee-mouth,.qee-cross,.qee-arc{opacity:0;transition:opacity .15s}.qee[data-expression="idle"] .qee-mouth-line{opacity:1}.qee[data-expression="thinking"] .qee-mouth-line{opacity:1}.qee[data-expression="answered"] .qee-mouth-smile{opacity:1}.qee[data-expression="attention"] .qee-mouth-line{opacity:1}.qee[data-expression="attention"] .qee-eye{transform:scale(1.1)}.qee[data-expression="attention"] .qee-brow-rl{opacity:1}.qee[data-expression="attention"] .qee-brow-rr{opacity:1}.qee[data-expression="declined"] .qee-mouth-line{opacity:1}.qee[data-expression="declined"] .qee-eye-l .qee-lid{height:12px}.qee[data-expression="declined"] .qee-brow-sl{opacity:1}.qee[data-expression="no_coverage"] .qee-mouth-open{opacity:1}.qee[data-expression="no_coverage"] .qee-eye{transform:scale(1.12)}.qee[data-expression="no_coverage"]{--qee-ps:1.15}.qee[data-expression="resting"] .qee-mouth-line{opacity:1}.qee[data-expression="resting"] .qee-eye-l .qee-lid{height:23.5px}.qee[data-expression="resting"] .qee-eye-r .qee-lid{height:23.5px}.qee[data-expression="resting"] .qee-pupil{opacity:0}.qee[data-expression="error"] .qee-mouth-wave{opacity:1}.qee[data-expression="error"] .qee-screen,.qee[data-expression="error"] .qee-lid,.qee[data-expression="error"] .qee-pupil{opacity:0}.qee[data-expression="error"] .qee-cross{opacity:1}.qee[data-expression="happy"] .qee-mouth-grin{opacity:1}.qee[data-expression="happy"] .qee-screen,.qee[data-expression="happy"] .qee-lid,.qee[data-expression="happy"] .qee-pupil{opacity:0}.qee[data-expression="happy"] .qee-arc{opacity:1}.qee[data-expression="wink"] .qee-mouth-smile{opacity:1}.qee[data-expression="wink"] .qee-eye-r .qee-lid{height:23.5px}.qee[data-expression="wink"] .qee-brow-rl{opacity:1}.qee[data-overlay="blink"] .qee-lid{height:23.5px}.qee[data-overlay="wink"] .qee-eye-r .qee-lid{height:23.5px}.qee[data-overlay="wink"] .qee-brow-rl{opacity:1}.qee[data-expression="thinking"] .qee-pupil{animation:qee-scan 1300ms steps(1) infinite}.qee[data-expression="thinking"] .qee-brow-rl{animation:qee-flick-l 1300ms steps(1) infinite}.qee[data-expression="thinking"] .qee-brow-rr{animation:qee-flick-r 1300ms steps(1) infinite}@keyframes qee-scan{0%,50%{transform:translateX(-3.39px)}50.01%,100%{transform:translateX(3.39px)}}@keyframes qee-flick-l{0%,50%{opacity:1}50.01%,100%{opacity:0}}@keyframes qee-flick-r{0%,50%{opacity:0}50.01%,100%{opacity:1}}@media (prefers-reduced-motion:reduce){.qee *{transition:none!important;animation:none!important}.qee[data-expression="thinking"] .qee-brow-rl{opacity:1}}</style><script type="application/json" id="qee-spec">{"grid":[140,150],"view":[8.95,25.75,122.1,85.5],"eyes":{"l":[51.0,62.0],"r":[89.0,62.0]},"rMax":4.84,"reach":40.0,"blinkMs":[4000,7000],"blinkDur":120,"winkDur":250,"trackStates":["idle","answered"]}</script><!-- qee:end -->`;
+  const HTML = `<style>${CSS}</style>
+<button class="launcher" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="open chat">
+  ${FACE}<span class="badge" hidden></span>
+</button>
+<div class="panel" role="dialog" aria-modal="true" aria-label="chat" hidden>
+  <div class="phead"><span class="hface">${FACE}</span>
+    <span class="htext"><span class="wordmark">…</span><span class="subline"></span></span>
+    <button class="close" type="button" aria-label="close chat">&times;</button></div>
+  <span class="qee-sr" data-qee-live aria-live="polite"></span>
+  <div class="msgs" role="log" aria-live="polite" aria-atomic="false">
+    <p class="ai-note" hidden></p>
+    <div class="chips" role="group" aria-label="suggested questions"></div>
+  </div>
+  <form autocomplete="off">
+    <label class="qee-sr" for="qee-cq">Your question</label>
+    <input id="qee-cq" type="text" maxlength="500" placeholder="ask a question…" />
+    <button class="send" type="submit" aria-label="send"><span aria-hidden="true">↑</span></button>
+  </form>
+  <p class="privacy"></p>
+</div>`;
+  const T = {
+    en: { thinking: "thinking", err: "Connection hiccup — try again.",
+      ask: "ask the real human →", send: "send", srcs: "sources", ph: "ask a question…",
+      helpful: "helpful", unhelpful: "not helpful", noted: "Noted — this goes to the owner.",
+      fb_prompt: "Was this helpful?",
+      cached: "cache ✓", tagline: "answers only from verified notes",
+      understood: "understood as",
+      ai_notice: "You're talking to an AI — answers come only from signed notes." },
+  };
+  const esc = (s) => String(s).replace(/[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const CORNERS = new Set(["top-left", "top-right", "bottom-left", "bottom-right"]);
+  const OPPOSITE_H = { "top-left": "top-right", "top-right": "top-left",
+    "bottom-left": "bottom-right", "bottom-right": "bottom-left" };
+  class QeeChat extends HTMLElement {
+    connectedCallback() {
+      if (this._up) return;
+      this._up = true;
+      const root = this.attachShadow({ mode: "open" });
+      root.innerHTML = HTML;
+      this._root = root;
+      this._langPref = (this.getAttribute("lang") || navigator.language || "en").toLowerCase().slice(0, 2);
+      this._lang = this._langPref;
+      this._t = T.en;
+      this._history = [];
+      this._page = this.getAttribute("page") || location.pathname;
+      this._freetext = this.getAttribute("freetext") !== "false";
+      this._srcMode = (this.getAttribute("sources-display") || "links").toLowerCase();  // links|paths|none
+      this._tagline = this.getAttribute("tagline");                    // Q5.1: per-embed tagline override
+      this._privacy = this.getAttribute("privacy");                    // Q5.2: per-embed privacy note (""=hide)
+      this._note = (this.getAttribute("launcher") || "circle").toLowerCase() === "note";
+      this._left = (this.getAttribute("side") || "right").toLowerCase() === "left";
+      this._fold = CORNERS.has(this.getAttribute("corner-fold")) ? this.getAttribute("corner-fold") : "none";
+      let bc = this.getAttribute("badge-corner");
+      bc = CORNERS.has(bc) ? bc : "top-right";
+      this._badgeCorner = this._fold === bc ? OPPOSITE_H[bc] : bc;
+      this._draggable = this.getAttribute("draggable") === "true";                 // D2: chat-head drag
+      if (this.hasAttribute("draggable")) this.draggable = false;                  // kill native DnD
+      this._launcher = root.querySelector(".launcher");
+      this._panel = root.querySelector(".panel");
+      this._badge = root.querySelector(".badge");
+      if (this._note) this._launcher.classList.add("note");            // Addendum B: post-it launcher
+      if (this._fold !== "none") this._launcher.classList.add("fold-" + this._fold);
+      this._badge.classList.add("bc-" + this._badgeCorner);            // Q5: placed corner + conflict-dodged
+      this._applySide(this._left ? "left" : "right");
+      const lf = mountFace(root.querySelector(".launcher"), {});
+      const hf = mountFace(root.querySelector(".hface"), { live: root.querySelector("[data-qee-live]") });
+      const each = (fn) => [lf, hf].forEach(fn);
+      this.face = {
+        state: (n) => each((f) => f.state(n)),
+        wink: () => each((f) => f.wink()),
+        acknowledge: () => each((f) => f.acknowledge()),
+        happy: () => each((f) => f.happy()),
+        reactToVerdict: (d) => each((f) => f.reactToVerdict(d)),
+        destroy: () => each((f) => f.destroy()),
+      };
+      this._launcher.addEventListener("click", () => { if (this._wasDrag) { this._wasDrag = false; return; } this._toggle(); });
+      if (this._draggable) { this._restorePos(); this._setupDrag(); }
+      root.querySelector(".close").addEventListener("click", () => this._close());
+      root.querySelector("form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const v = root.querySelector("#qee-cq").value.trim();
+        if (v) { root.querySelector("#qee-cq").value = ""; this._submit(v); }
+      });
+      this._panel.addEventListener("keydown", (e) => this._trap(e));
+      root.addEventListener("click", (e) => this._onSourceClick(e));
+      this._boot();
+    }
+    async _boot() {
+      const root = this._root, cfg = await protocol.config();
+      this._cfg = cfg;
+      this._lang = (cfg.strings && cfg.strings[this._langPref]) ? this._langPref : "en";
+      this._t = Object.assign({}, T.en, (cfg.strings && cfg.strings[this._lang]) || {});
+      root.querySelector(".wordmark").textContent = cfg.persona_name;
+      root.querySelector(".subline").textContent = this._tagline || this._t.tagline;
+      let aiSeen = null;
+      try { aiSeen = sessionStorage.getItem("qee-ai-noticed"); } catch {  }
+      if (!aiSeen) {
+        const an = root.querySelector(".ai-note");
+        an.textContent = this._t.ai_notice; an.hidden = false;
+        this._aiNoticePending = true;
+      }
+      const priv = root.querySelector(".privacy");
+      const note = this._privacy != null ? this._privacy : (cfg.privacy_note || "");
+      if (note) priv.innerHTML = esc(note); else priv.hidden = true;
+      root.querySelector(".send").setAttribute("aria-label", this._t.send);
+      root.querySelector("#qee-cq").placeholder = this._t.ph;
+      if (!this._freetext) root.querySelector("form").hidden = true;  // chips-only mode
+      this._globalChips = (cfg.chips && cfg.chips[this._lang]) || (cfg.chips && cfg.chips.en) || [];
+      await this._loadSiteChips();
+      this._renderChips();
+    }
+    async _loadSiteChips() {
+      const url = this.getAttribute("site-chips") || "/site-chips.json";
+      let cfg = {};
+      try { cfg = await (await fetch(url)).json(); } catch { cfg = {}; }
+      const entry = cfg[this._page] || null;
+      this._pageChips = entry && Array.isArray(entry.chips) ? entry.chips.slice(0, 3) : null;
+      if (entry && entry.announce) this._maybeAnnounce();
+    }
+    _maybeAnnounce() {
+      let seen = null;
+      try { seen = sessionStorage.getItem("qee-announced:" + this._page); } catch {  }
+      if (seen) return;
+      try { sessionStorage.setItem("qee-announced:" + this._page, "1"); } catch {  }
+      this.face.state("attention");
+      this._badge.hidden = false;
+    }
+    _renderChips() {
+      const box = this._root.querySelector(".chips");
+      box.textContent = "";
+      (this._pageChips || this._globalChips).forEach((c) => {
+        const b = document.createElement("button");
+        b.className = "chip"; b.type = "button"; b.textContent = c;
+        b.addEventListener("click", () => { if (this._panel.hidden) this._open(); this._submit(c); });
+        box.appendChild(b);
+      });
+    }
+    _toggle() { this._panel.hidden ? this._open() : this._close(); }
+    _reduce() { return matchMedia("(prefers-reduced-motion: reduce)").matches; }
+    _open() {
+      clearTimeout(this._closeT);
+      const p = this._panel;
+      p.hidden = false;
+      this._launcher.style.opacity = "0";  // launcher crossfades out; the panel rises from its corner
+      this._lockScroll();
+      this._bindViewport();
+      this._launcher.setAttribute("aria-expanded", "true");
+      this._badge.hidden = true;
+      this.face.state("idle");  // clear a pending `attention` once acknowledged
+      if (this._aiNoticePending) {   // the disclosure is on screen now — that is the first contact
+        this._aiNoticePending = false;
+        try { sessionStorage.setItem("qee-ai-noticed", "1"); } catch {  }
+      }
+      if (this._reduce()) {
+        p.style.transform = ""; p.style.opacity = "1";   // no travel — just fade in
+      } else {
+        p.style.transform = PANEL_OFF; p.style.opacity = "0";
+        void p.offsetWidth;                              // flush the start state
+        p.classList.add("animating");
+        requestAnimationFrame(() => { p.style.transform = ""; p.style.opacity = "1"; });  // → rest (translateZ)
+        this._closeT = setTimeout(() => {
+          p.classList.remove("animating"); p.style.transition = ""; p.style.transform = ""; p.style.opacity = "";
+        }, 240);
+      }
+      (this._freetext ? this._root.querySelector("#qee-cq")
+        : this._root.querySelector(".close")).focus();
+    }
+    _close() {
+      const p = this._panel;
+      this._unbindViewport();
+      this._unlockScroll();
+      this._launcher.setAttribute("aria-expanded", "false");
+      const finish = () => {
+        p.hidden = true; p.classList.remove("animating");
+        p.style.transition = ""; p.style.transform = ""; p.style.opacity = "";
+        this._launcher.style.opacity = "";   // restore/crossfade the launcher back in
+        this._launcher.focus();
+      };
+      clearTimeout(this._closeT);
+      if (this._reduce()) {
+        p.classList.add("animating"); p.style.opacity = "0";
+        this._closeT = setTimeout(finish, 140);
+        return;
+      }
+      p.classList.add("animating");
+      requestAnimationFrame(() => { p.style.transform = PANEL_OFF; p.style.opacity = "0"; });  // fade + sink
+      this._closeT = setTimeout(finish, 200);
+    }
+    _bindViewport() {
+      const vv = window.visualViewport;
+      if (!vv) return;                                   // feature-detected — WebViews without it just skip
+      this._vv = () => {
+        this._panel.style.setProperty("--qee-vvh", vv.height + "px");
+        const msgs = this._root.querySelector(".msgs");
+        if (msgs) msgs.scrollTop = msgs.scrollHeight;
+      };
+      vv.addEventListener("resize", this._vv);
+      vv.addEventListener("scroll", this._vv);
+      this._vv();
+    }
+    _unbindViewport() {
+      const vv = window.visualViewport;
+      if (this._vv && vv) { vv.removeEventListener("resize", this._vv); vv.removeEventListener("scroll", this._vv); }
+      this._vv = null;
+      this._panel.style.removeProperty("--qee-vvh");
+    }
+    _lockScroll() {
+      if (!matchMedia("(max-width: 480px)").matches) return;
+      this._htmlOverflow = document.documentElement.style.overflow;
+      document.documentElement.style.overflow = "hidden";
+    }
+    _unlockScroll() {
+      if (this._htmlOverflow === undefined) return;
+      document.documentElement.style.overflow = this._htmlOverflow;
+      this._htmlOverflow = undefined;
+    }
+    _applySide(side) {
+      const left = side === "left";
+      this._launcher.classList.toggle("side-left", left);
+      this._panel.classList.toggle("side-left", left);
+      this._side = side;
+    }
+    _setupDrag() {
+      const el = this._launcher, reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let startX = 0, startY = 0, downT = 0, dragging = false, dx = 0, dy = 0, base = null;
+      const onMove = (e) => {
+        dx = e.clientX - startX; dy = e.clientY - startY;
+        if (!dragging && (Math.hypot(dx, dy) > 8 || Date.now() - downT >= 250)) {
+          dragging = true; base = el.getBoundingClientRect(); el.classList.add("dragging");
+          if (!this._panel.hidden) this._close();
+        }
+        if (dragging) {
+          el.style.transition = "none";
+          el.style.transform = "translate(" + dx + "px," + dy + "px)" + (reduce ? "" : " scale(1.05)");
+        }
+      };
+      const onUp = (e) => {
+        el.removeEventListener("pointermove", onMove);
+        try { el.releasePointerCapture(e.pointerId); } catch {  }
+        if (!dragging) return;                     // it was a tap → the click handler opens
+        this._wasDrag = true;                      // suppress the synthetic click that follows a drag
+        el.classList.remove("dragging");
+        this._snap(base, dx, dy, reduce);
+      };
+      el.addEventListener("pointerdown", (e) => {
+        if (e.button) return;
+        startX = e.clientX; startY = e.clientY; downT = Date.now(); dragging = false; dx = dy = 0;
+        try { el.setPointerCapture(e.pointerId); } catch {  }
+        el.addEventListener("pointermove", onMove);
+        el.addEventListener("pointerup", onUp, { once: true });
+      });
+    }
+    _setRestingPos(side, top) {
+      const el = this._launcher, m = 12;         // keep a small margin inside the viewport (+ safe-area via CSS)
+      const clamped = Math.max(m, Math.min(top, innerHeight - el.offsetHeight - m));
+      el.style.bottom = "auto"; el.style.top = clamped + "px";
+      if (side === "left") { el.style.left = ""; el.style.right = "auto"; }
+      else { el.style.right = ""; el.style.left = "auto"; }
+      this._applySide(side);
+      return clamped;
+    }
+    _snap(base, dx, dy, reduce) {
+      const el = this._launcher;
+      const releaseLeft = base.left + dx, releaseTop = base.top + dy;   // where the finger let go
+      const side = (releaseLeft + base.width / 2) < innerWidth / 2 ? "left" : "right";
+      el.style.transition = "none";
+      el.style.transform = "";
+      const top = this._setRestingPos(side, releaseTop);
+      this._savePos(side, top);
+      const now = el.getBoundingClientRect();
+      const cdx = releaseLeft - now.left, cdy = releaseTop - now.top;
+      if (reduce) return;                                              // snap instantly
+      el.style.transform = "translate(" + cdx.toFixed(1) + "px," + cdy.toFixed(1) + "px)";
+      void el.offsetWidth;
+      el.style.transition = "transform .2s ease";
+      requestAnimationFrame(() => { el.style.transform = ""; });
+      el.addEventListener("transitionend", () => { el.style.transition = ""; }, { once: true });
+    }
+    _savePos(side, top) {
+      try { localStorage.setItem("qee-launcher-pos", JSON.stringify({ side, top })); } catch {  }
+    }
+    _restorePos() {
+      let pos = null;
+      try { pos = JSON.parse(localStorage.getItem("qee-launcher-pos") || "null"); } catch { pos = null; }
+      if (pos && (pos.side === "left" || pos.side === "right")) this._setRestingPos(pos.side, pos.top);
+    }
+    disconnectedCallback() {
+      this._unbindViewport();
+      this._unlockScroll();
+      if (this.face) this.face.destroy();
+    }
+    _trap(e) {
+      if (e.key === "Escape") { e.stopPropagation(); this._close(); return; }
+      if (e.key !== "Tab") return;
+      const f = [...this._panel.querySelectorAll("button, [href], input, [tabindex]:not([tabindex='-1'])")]
+        .filter((el) => !el.hidden && el.offsetParent !== null);
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1], active = this._root.activeElement;
+      if (e.shiftKey && active === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+    }
+    _onSourceClick(e) {
+      const a = e.target.closest("a[data-qee-src]");
+      if (!a) return;
+      e.preventDefault();  // we control navigation, so a host (e.g. a WebView) can intercept it
+      const handled = !this.dispatchEvent(new CustomEvent("qee:source",
+        { detail: { href: a.href, title: a.textContent }, bubbles: true, composed: true, cancelable: true }));
+      if (!handled) window.open(a.href, "_blank", "noopener");
+    }
+    async _submit(question) {
+      const root = this._root, t = this._t, msgs = root.querySelector(".msgs");
+      msgs.insertAdjacentHTML("beforeend", `<div class="q">${esc(question)}</div>`);
+      const card = document.createElement("div");
+      card.className = "card";
+      card.innerHTML = `<span class="answer thinking">${t.thinking}</span>`;
+      msgs.appendChild(card);
+      msgs.scrollTop = msgs.scrollHeight;
+      this.face.state("thinking");
+      let data;
+      try {
+        data = await protocol.ask({ question, page: this._page, lang: this._lang,
+          history: this._history });
+      } catch {
+        card.innerHTML = this._cardBody({ answer: t.err, verdict: "error" });
+        this.face.state("error");
+        return;
+      }
+      card.innerHTML = this._cardBody(data);
+      this.face.reactToVerdict(data);
+      this._wireFeedback(card, data);
+      if (data.verdict !== "error") {
+        this._history.push({ q: data.resolved_question || question, a: String(data.answer || "") });
+        if (this._history.length > 3) this._history.shift();
+      }
+      msgs.scrollTop = msgs.scrollHeight;
+      this._mermaid(card);
+    }
+    _wireFeedback(scope, d) {
+      const row = scope.querySelector("[data-qee-fb]");
+      if (!row) return;
+      const vote = (signal) => {
+        row.querySelectorAll(".fb-b").forEach((b) => { b.disabled = true; });
+        protocol.feedback({ question: d.resolved_question || d.question, signal,
+          page: this._page, rewritten: !!d.rewritten });
+        if (signal === "up") { this.face.happy(); }
+        else { this.face.acknowledge(); row.querySelector("[data-fb-msg]").textContent = this._t.noted; }
+      };
+      row.querySelectorAll(".fb-b").forEach(
+        (b) => b.addEventListener("click", () => vote(b.getAttribute("data-fb"))));
+    }
+    _cardBody(d) {
+      const badge = `<span class="badge-v">${esc(d.verdict)}</span>`
+        + (d.cached ? `<span class="cache">${esc(this._t.cached)}</span>` : "");
+      const understood = d.rewritten && d.resolved_question
+        ? `<div class="understood">${esc(this._t.understood)}: ${esc(d.resolved_question)}</div>` : "";
+      const mailto = this._cfg && this._cfg.mailto
+        ? `<a class="mailto" href="mailto:${esc(this._cfg.mailto)}">${this._t.ask}</a>` : "";
+      const fb = d.verdict === "answer" ? `<div class="fb" data-qee-fb>
+        <span class="fb-q">${esc(this._t.fb_prompt)}</span>
+        <button type="button" class="fb-b" data-fb="up" aria-label="${esc(this._t.helpful)}"><i class="fb-i up"></i></button>
+        <button type="button" class="fb-b" data-fb="down" aria-label="${esc(this._t.unhelpful)}"><i class="fb-i down"></i></button>
+        <span class="fb-msg" data-fb-msg></span></div>` : "";
+      return `${badge}${understood}<div class="answer">${this._body(d.answer)}</div>
+        <div class="meta">${this._sources(d)}${mailto}</div>${fb}`;
+    }
+    _sources(d) {
+      if (this._srcMode === "none") return "";           // Q5.1: hide the sources line entirely
+      if (!d.sources || !d.sources.length) return "";
+      let inner;
+      if (this._srcMode === "paths") {
+        inner = d.sources.map((s) => esc(s.path)).join(", ");
+      } else {
+        inner = d.sources.map((s) => s.href
+          ? `<a class="src" data-qee-src href="${esc(s.href)}">${esc(s.title)}</a>`
+          : `<span class="src">${esc(s.title)}</span>`).join(", ");
+      }
+      return `${this._t.srcs}: ${inner}<br>`;
+    }
+    _body(text) {
+      const parts = String(text).split(/```mermaid\n?/);
+      if (parts.length === 1) return esc(text);
+      let html = esc(parts[0]);
+      for (let i = 1; i < parts.length; i++) {
+        const [code, ...rest] = parts[i].split("```");
+        html += `<pre class="mermaid">${esc(code)}</pre>` + esc(rest.join("```"));
+      }
+      return html;
+    }
+    async _mermaid(scope) {
+      const nodes = scope.querySelectorAll("pre.mermaid");
+      if (!nodes.length) return;
+      try {
+        const m = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
+        m.default.initialize({ startOnLoad: false, theme: mermaidTheme(nodes[0]) });
+        await m.default.run({ nodes });
+      } catch {  }
+    }
+  }
+  if (!customElements.get("qee-chat")) customElements.define("qee-chat", QeeChat);
+})();
+})();

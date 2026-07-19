@@ -1,0 +1,66 @@
+[project]
+name = "thinqee"
+version = "0.9.0"
+description = "An honest, cite-or-abstain persona engine — grounded in a signed knowledge base."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+authors = [{ name = "thinqee contributors" }]
+keywords = ["persona", "rag", "agents", "pydantic-ai", "cite-or-abstain"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+  "pydantic>=2.11",
+  "typer>=0.15",
+  "rich>=14",
+  "pyyaml>=6.0.2",
+  "python-dotenv>=1.1",
+]
+
+[project.optional-dependencies]
+# Agents pull in the model layer; kept optional so the KB tooling installs lean.
+# openai provider powers the Ollama backend via its OpenAI-compatible endpoint.
+agents = ["pydantic-ai-slim[mistral,openai]>=2.9"]
+# The public HTTP surface lives here.
+api = ["fastapi>=0.115", "uvicorn>=0.34"]
+# Source ingestion: PDF text extraction + certifi for reliable HTTPS (stdlib SSL alone
+# fails to verify on many macOS Python builds).
+# defusedxml parses sitemaps safely (no XXE / entity-expansion). pypdf = PDF text; certifi = HTTPS CAs.
+ingest = ["pypdf>=5", "certifi>=2025.1", "defusedxml>=0.7"]
+# Self-hosted tracing (export OTLP → Phoenix). Optional; no-op when absent (ADR-006).
+observability = ["opentelemetry-sdk>=1.30", "opentelemetry-exporter-otlp-proto-http>=1.30"]
+# MCP server (persona as an agent tool) — stdio for forks, HTTP mounted on the API (ADR-009).
+# httpx powers the owner-MCP remote proxy (`thinqee mcp --owner` against a deployed server, Q18);
+# the import is still lazy-guarded, so a bare install without it degrades cleanly.
+mcp = ["mcp>=1.20", "httpx>=0.28"]
+dev = [
+  "pytest>=8", "ruff>=0.9", "pypdf>=5", "certifi>=2025.1", "defusedxml>=0.7", "fastapi>=0.115",
+  "httpx>=0.28", "opentelemetry-sdk>=1.30", "mcp>=1.20",
+]
+
+[project.scripts]
+thinqee = "thinqee.cli.main:app"
+
+[project.urls]
+Homepage = "https://github.com/AisKreme/thinqee"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/thinqee"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

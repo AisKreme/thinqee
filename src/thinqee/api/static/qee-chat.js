@@ -1,0 +1,696 @@
+/* qee-chat.js — the corner-chat skin as a Shadow-DOM custom element. Like the terminal skin it consumes
+   the shared core ONLY through the QeeCore interface (protocol + mountFace + STATE_FOR_VERDICT); the core
+   is never touched (the Q4.4 seam). All DOM is scoped to this.shadowRoot. The face block is injected
+   between the markers below by `thinqee face build-widget` and reused twice (launcher + panel header). */
+(function () {
+  const { protocol, mountFace } = QeeCore;
+  // Mermaid theme follows the widget's own --qee-bg: a light background gets the light theme (readable
+  // in the warm skin), a dark one keeps "dark". Luminance threshold on the resolved token — no request.
+  const mermaidTheme = (node) => {
+    try {
+      const c = getComputedStyle(node).backgroundColor.match(/\d+/g);
+      if (c) { const [r, g, b] = c.map(Number); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.5 ? "default" : "dark"; }
+    } catch (e) { /* fall through to dark */ }
+    return "dark";
+  };
+  const PANEL_OFF = "translateY(12px) scale(.96)";   // the open/close morph's away-state (rise + slight scale)
+
+  const CSS = `
+:host {
+  /* --- the Token API (Q4.0): set any of these on the host/an ancestor to theme Qee + the chrome --- */
+  --qee-accent: #e8873c; --qee-fg: #d7e0ea; --qee-dim: #7d8b9c;
+  --qee-bg: #0b0f14; --qee-surface: #121821; --qee-border: #223042;
+  --qee-pupil: #0b0f14;
+  --qee-radius: 10px;
+  --qee-divider: 1px dashed var(--qee-border);           /* dashed hairline, inset from the sides */
+  --qee-panel-shadow: 0 12px 40px rgba(0,0,0,.4);        /* soft shadow so the note lifts off the page */
+  --qee-panel-w: 384px; --qee-panel-h: 600px;            /* the host sizes the open panel (desktop); the
+                                                            height is always capped to the viewport (dvh) below */
+  --qee-space-1: 8px; --qee-space-2: 12px; --qee-space-3: 18px;   /* compact rhythm — less whitespace */
+  --qee-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --qee-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --qee-font: var(--qee-font-mono);
+  --qee-msg-bg: var(--qee-surface); --qee-msg-fg: var(--qee-fg);
+  /* corner placement + note-launcher look — overridable per embedding */
+  --qee-launcher-inset-x: 20px; --qee-launcher-inset-y: 20px;
+  --qee-launcher-tilt: -3deg; --qee-launcher-surface: var(--qee-surface);
+  --qee-launcher-radius: 4px;                 /* crisp paper by default; set to var(--qee-radius) to round it */
+  --qee-launcher-shadow: 0 6px 20px rgba(0,0,0,.28);
+  --qee-badge-offset: 4px;                    /* stepless distance of the announce dot from its corner */
+  --qee-launcher-size: 68px;                  /* the launcher button (same for circle + note) */
+  --qee-face-size: 52px;                      /* the panel-header face — bump it on the host to enlarge Qee */
+  --qee-launcher-face-size: 52px;             /* Qee's face size inside the launcher — SAME in circle + note */
+  font-family: var(--qee-font); color: var(--qee-fg);
+}
+* { box-sizing: border-box; }
+.qee-sr { position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* --- launcher (closed state): Qee's face as a round button, ~56px --- */
+.launcher { position: fixed; z-index: 2147483000;
+  right: calc(var(--qee-launcher-inset-x) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--qee-launcher-inset-y) + env(safe-area-inset-bottom, 0px));
+  width: var(--qee-launcher-size, 68px); height: var(--qee-launcher-size, 68px);
+  min-width: 48px; min-height: 48px; padding: 5px;
+  border-radius: 999px; border: 1px solid var(--qee-border); background: var(--qee-surface);
+  cursor: pointer; box-shadow: var(--qee-launcher-shadow); display: grid; place-items: center;
+  touch-action: none; transition: opacity .18s ease; }   /* crossfade with the panel morph */
+.launcher:hover { border-color: var(--qee-accent); }
+/* ONE face-size for both launcher shapes (a fixed length, capped so it never overflows a shrunk button) */
+.launcher .qee-face { width: min(var(--qee-launcher-face-size, 52px), 86%); height: auto; }
+/* Addendum B / Q5.1: the post-it "note" launcher — a crisp tilted rectangle; the face IS the content and
+   fills most of it (~82%), so Qee reads clearly at launcher size. */
+.launcher.note { width: var(--qee-launcher-size, 68px); height: var(--qee-launcher-size, 68px); padding: 6px;
+  border-radius: var(--qee-launcher-radius); background: var(--qee-launcher-surface);
+  transform: rotate(var(--qee-launcher-tilt));
+  box-shadow: var(--qee-launcher-shadow, 3px 6px 14px rgba(0,0,0,.22)); }
+/* Addendum D1 / Q5: the dog-ear — a folded corner on any of the four corners of the note launcher
+   (the "back" of the paper + its little inset shadow), corner-appropriate clip-path per class. */
+.launcher.fold-top-left::after, .launcher.fold-top-right::after,
+.launcher.fold-bottom-left::after, .launcher.fold-bottom-right::after { content: ""; position: absolute;
+  width: 15px; height: 15px; background: var(--qee-bg); box-shadow: -1px -1px 2px rgba(0,0,0,.18) inset; }
+.launcher.fold-top-left::after { top: 0; left: 0; clip-path: polygon(0 0, 100% 0, 0 100%);
+  border-top-left-radius: var(--qee-launcher-radius); }
+.launcher.fold-top-right::after { top: 0; right: 0; clip-path: polygon(0 0, 100% 0, 100% 100%);
+  border-top-right-radius: var(--qee-launcher-radius); }
+.launcher.fold-bottom-left::after { bottom: 0; left: 0; clip-path: polygon(0 0, 0 100%, 100% 100%);
+  border-bottom-left-radius: var(--qee-launcher-radius); }
+.launcher.fold-bottom-right::after { bottom: 0; right: 0; clip-path: polygon(100% 0, 0 100%, 100% 100%);
+  border-bottom-right-radius: var(--qee-launcher-radius); }
+/* Addendum D2: while dragging, the launcher lifts off the page (transform set inline, transform-only). */
+.launcher.dragging { box-shadow: 0 14px 34px rgba(0,0,0,.4); cursor: grabbing; }
+/* left-side placement (Addendum C1) — mirror the corner insets */
+.launcher.side-left, .panel.side-left { right: auto;
+  left: calc(var(--qee-launcher-inset-x) + env(safe-area-inset-left, 0px)); }
+/* the announce dot — placed in one of four corners (badge-corner) at a stepless offset (token) */
+.badge { position: absolute; width: 12px; height: 12px; border-radius: 999px;
+  background: var(--qee-accent); border: 2px solid var(--qee-surface); }
+.badge.bc-top-left { top: var(--qee-badge-offset); left: var(--qee-badge-offset); }
+.badge.bc-top-right { top: var(--qee-badge-offset); right: var(--qee-badge-offset); }
+.badge.bc-bottom-left { bottom: var(--qee-badge-offset); left: var(--qee-badge-offset); }
+.badge.bc-bottom-right { bottom: var(--qee-badge-offset); right: var(--qee-badge-offset); }
+.badge[hidden] { display: none; }
+
+/* --- panel (open state): bottom-right card; mobile = full-width bottom-sheet --- */
+.panel { position: fixed; z-index: 2147483000; display: flex; flex-direction: column;
+  right: calc(var(--qee-launcher-inset-x) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--qee-launcher-inset-y) + env(safe-area-inset-bottom, 0px));
+  width: min(var(--qee-panel-w, 384px), calc(100vw - 32px));
+  /* height is always capped to the visible viewport so a fixed px (host or studio slider) never overflows a
+     short screen; dvh follows mobile browser-UI/keyboard changes, with a vh fallback (Q5.5, researched). */
+  max-height: min(var(--qee-panel-h, 600px), calc(100vh - 40px));
+  max-height: min(var(--qee-panel-h, 600px), calc(100dvh - 40px));
+  background: var(--qee-bg); border: 1px solid var(--qee-border);
+  border-radius: var(--qee-radius); box-shadow: var(--qee-panel-shadow); overflow: hidden;
+  /* No-flicker: the panel rests on its OWN compositing layer (translateZ) so a child's hover repaint
+     never re-rasters the rounded clip + shadow. The morph transition is applied ONLY while `.animating`
+     (open/close) — no permanent transition to churn. The morph FLIP transform is set inline (see JS),
+     the morph rises/fades from the anchored corner (transform-origin below). */
+  transform-origin: bottom right; transform: translateZ(0); }
+.panel.side-left { transform-origin: bottom left; }
+.panel.animating { transition: transform .22s cubic-bezier(.2,.8,.2,1), opacity .16s ease; }
+.panel[hidden] { display: none; }
+.phead { position: relative; display: flex; align-items: center; gap: var(--qee-space-2);
+  padding: var(--qee-space-2) 16px; }
+/* dashed hairline with side margin (the "note" divider, not a full-width form rule) */
+.phead::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 0;
+  border-bottom: var(--qee-divider); }
+.phead .qee-face { width: var(--qee-face-size); height: auto; max-height: 46px; flex: 0 0 auto; }
+.htext { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.wordmark { font-size: 14px; font-weight: 600; letter-spacing: .3px; }
+.subline { color: var(--qee-dim); font-size: 11px; line-height: 1.3; }
+.close { margin-left: auto; background: none; border: 0; color: var(--qee-dim); cursor: pointer;
+  font-size: 20px; line-height: 1; width: 32px; height: 32px; border-radius: var(--qee-radius); flex: 0 0 auto; }
+.close:hover { color: var(--qee-fg); background: var(--qee-surface); }
+/* the suggested-question chips live at the TOP of the scrollable message flow, so they scroll away as
+   the conversation grows (Q5.4) — no fixed block squishing the reading area */
+.chips { display: flex; flex-wrap: wrap; gap: var(--qee-space-1); margin-bottom: var(--qee-space-1); }
+.chips:empty { display: none; }
+.chip, .send { font: inherit; cursor: pointer; }
+.chip { background: transparent; color: var(--qee-fg); border: 1px solid var(--qee-border);
+  border-radius: var(--qee-radius); padding: 7px 12px; font-size: 14px; line-height: 1.3; min-height: 36px; }
+.chip:hover { border-color: var(--qee-accent); }
+.msgs { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: var(--qee-space-2) 16px; display: flex; flex-direction: column; gap: var(--qee-space-2);
+  scrollbar-width: thin; scrollbar-color: var(--qee-border) transparent; }
+/* a native-feeling, theme-coloured scrollbar (not the white OS bar) — works in dark + warm */
+.msgs::-webkit-scrollbar { width: 10px; }
+.msgs::-webkit-scrollbar-thumb { background: var(--qee-border); border-radius: 999px;
+  border: 3px solid transparent; background-clip: padding-box; }
+.msgs::-webkit-scrollbar-thumb:hover { background: var(--qee-dim); }
+.msgs::-webkit-scrollbar-track { background: transparent; }
+.q { align-self: flex-end; background: var(--qee-surface); color: var(--qee-fg);
+  border-radius: var(--qee-radius); padding: 8px 12px; font-size: 14px; max-width: 85%; }
+.card { background: var(--qee-msg-bg); color: var(--qee-msg-fg); border: 1px solid var(--qee-border);
+  border-radius: var(--qee-radius); padding: var(--qee-space-2) 14px; max-width: 95%; }
+.badge-v { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; padding: 2px 8px;
+  border-radius: var(--qee-radius); border: 1px solid var(--qee-border); color: var(--qee-dim); }
+/* the cache tag (Q24): a cached answer says so — same instant answer, now with a reason + a wink */
+.cache { font-size: 11px; color: var(--qee-dim); margin-left: 8px; }
+.understood { margin: 8px 0 0; color: var(--qee-dim); font-size: 12px; font-style: italic; }
+.answer { margin: 8px 0 0; white-space: pre-wrap; line-height: 1.5; font-size: 14px; }
+.meta { margin-top: 10px; color: var(--qee-dim); font-size: 12px;
+  border-top: var(--qee-divider); padding-top: 8px; }
+.meta a, .src { color: var(--qee-accent); }
+a.src { cursor: pointer; }
+.mailto { color: var(--qee-accent); text-decoration: none; }
+/* feedback (Q16): a discreet stroke-glyph row — a letter to the owner, not a score */
+.fb { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
+.fb-b { display: inline-flex; padding: 3px; background: none; border: 0; cursor: pointer;
+  color: var(--qee-dim); border-radius: 4px; }
+.fb-b:hover:not(:disabled) { color: var(--qee-accent); }
+.fb-b:disabled { opacity: .4; cursor: default; }
+/* a stroke chevron drawn with two borders (no SVG, no emoji): up = helpful, down = not helpful */
+.fb-i { display: inline-block; width: 7px; height: 7px; border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor; }
+.fb-i.up { transform: rotate(-135deg); margin-top: 3px; }
+.fb-i.down { transform: rotate(45deg); margin-bottom: 3px; }
+.fb-q { color: var(--qee-dim); font-size: 12px; margin-right: 2px; }
+.fb-msg { color: var(--qee-dim); font-size: 12px; }
+form { position: relative; display: flex; gap: var(--qee-space-1); padding: var(--qee-space-2) 16px;
+  padding-bottom: calc(var(--qee-space-2) + env(safe-area-inset-bottom, 0px)); }
+form::before { content: ""; position: absolute; left: 16px; right: 16px; top: 0;
+  border-top: var(--qee-divider); }
+form[hidden] { display: none; }
+/* the input text matches the message text (14px) for a consistent scale — not larger than the chat */
+input[type=text] { flex: 1; min-width: 0; background: var(--qee-surface); color: var(--qee-fg);
+  border: 1px solid var(--qee-border); border-radius: var(--qee-radius);
+  padding: 9px 12px; font: inherit; font-size: 14px; min-height: 40px; }
+/* compact square send: the accent belongs to Qee + source links, not this button's whole surface */
+.send { flex: 0 0 auto; width: 40px; height: 40px; display: grid; place-items: center;
+  background: var(--qee-surface); color: var(--qee-accent); border: 1px solid var(--qee-border);
+  border-radius: var(--qee-radius); font-size: 16px; line-height: 1; }
+.send:hover { border-color: var(--qee-accent); }
+.privacy { margin: 0; padding: 0 16px var(--qee-space-2); color: var(--qee-dim); font-size: 11px; }
+.privacy[hidden] { display: none; }
+/* EU AI Act Art. 50 first-contact disclosure — first thing in the thread, once per browsing
+   session (sessionStorage "qee-ai-noticed", marked seen when the panel first opens). */
+.ai-note { margin: 0 0 var(--qee-space-2); color: var(--qee-dim); font-size: 11px; }
+.ai-note[hidden] { display: none; }
+:focus-visible { outline: 2px solid var(--qee-accent); outline-offset: 2px; }
+input[type=text]:focus-visible { outline: none; border-color: var(--qee-accent); }
+.thinking::after { content: "▍"; animation: qee-cursor 1s steps(2) infinite; }
+@keyframes qee-cursor { 50% { opacity: 0; } }
+pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; overflow-x: auto; }
+@media (max-width: 480px) {
+  /* full-width bottom-sheet; height bound to the visible viewport so the keyboard can't hide the input.
+     A bottom-sheet is edge-to-edge regardless of side — the .panel.side-left selector here matches the
+     left-placement rule's specificity so the sheet never inherits a left inset (was offsetting it right). */
+  .panel, .panel.side-left { right: 0; left: 0; bottom: 0; width: 100vw; max-width: 100vw;
+    max-height: min(88dvh, var(--qee-vvh, 88dvh)); border-radius: var(--qee-radius) var(--qee-radius) 0 0;
+    transform-origin: bottom center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .thinking::after { animation: none; }
+  /* no scale travel — the morph collapses to a short fade; drag snaps without animation/lift */
+  .panel.animating { transition: opacity .12s ease; }
+  .launcher.dragging { transform: none; }
+}
+`;
+
+  // The face block (svg + qee-CSS + #qee-spec) is baked in from faces.json — never hand-edited. It is
+  // used TWICE below (launcher + header); mountFace scopes its queries to each container, so each half
+  // drives its own copy with no core change.
+  const FACE = `<!-- qee:begin --><!-- qee:end -->`;
+
+  const HTML = `<style>${CSS}</style>
+<button class="launcher" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="open chat">
+  ${FACE}<span class="badge" hidden></span>
+</button>
+<div class="panel" role="dialog" aria-modal="true" aria-label="chat" hidden>
+  <div class="phead"><span class="hface">${FACE}</span>
+    <span class="htext"><span class="wordmark">…</span><span class="subline"></span></span>
+    <button class="close" type="button" aria-label="close chat">&times;</button></div>
+  <span class="qee-sr" data-qee-live aria-live="polite"></span>
+  <div class="msgs" role="log" aria-live="polite" aria-atomic="false">
+    <p class="ai-note" hidden></p>
+    <div class="chips" role="group" aria-label="suggested questions"></div>
+  </div>
+  <form autocomplete="off">
+    <label class="qee-sr" for="qee-cq">Your question</label>
+    <input id="qee-cq" type="text" maxlength="500" placeholder="ask a question…" />
+    <button class="send" type="submit" aria-label="send"><span aria-hidden="true">↑</span></button>
+  </form>
+  <p class="privacy"></p>
+</div>`;
+
+  // English is the only built-in string set — an offline fallback. Every other language (including
+  // German) arrives from /api/config `strings`, keyed by language code; the engine JS carries no
+  // German copy any more (Q20). A language the server does not know for falls back to this.
+  const T = {
+    en: { thinking: "thinking", err: "Connection hiccup — try again.",
+      ask: "ask the real human →", send: "send", srcs: "sources", ph: "ask a question…",
+      helpful: "helpful", unhelpful: "not helpful", noted: "Noted — this goes to the owner.",
+      fb_prompt: "Was this helpful?",
+      cached: "cache ✓", tagline: "answers only from verified notes",
+      understood: "understood as",
+      ai_notice: "You're talking to an AI — answers come only from signed notes." },
+  };
+  const esc = (s) => String(s).replace(/[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // The shared 4-corner vocabulary for `corner-fold` + `badge-corner`, and each corner's horizontal
+  // twin (same top/bottom edge, flipped left/right) — used by the conflict rule.
+  const CORNERS = new Set(["top-left", "top-right", "bottom-left", "bottom-right"]);
+  const OPPOSITE_H = { "top-left": "top-right", "top-right": "top-left",
+    "bottom-left": "bottom-right", "bottom-right": "bottom-left" };
+
+  class QeeChat extends HTMLElement {
+    connectedCallback() {
+      if (this._up) return;
+      this._up = true;
+      const root = this.attachShadow({ mode: "open" });
+      root.innerHTML = HTML;
+      this._root = root;
+      // language preference: an explicit `lang` attribute (host/studio) wins over the browser's
+      // default, reduced to a 2-letter code. The actual language is chosen in _boot against the set
+      // the server delivers; until then the built-in English fallback stands.
+      this._langPref = (this.getAttribute("lang") || navigator.language || "en").toLowerCase().slice(0, 2);
+      this._lang = this._langPref;
+      this._t = T.en;
+      // QD1: the last few (question, answer) turns, held in the browser only and sent with the next
+      // ask so a follow-up ("why?", "and on mobile?") resolves. Never persisted, never an identity.
+      this._history = [];
+      this._page = this.getAttribute("page") || location.pathname;
+      this._freetext = this.getAttribute("freetext") !== "false";
+      this._srcMode = (this.getAttribute("sources-display") || "links").toLowerCase();  // links|paths|none
+      this._tagline = this.getAttribute("tagline");                    // Q5.1: per-embed tagline override
+      this._privacy = this.getAttribute("privacy");                    // Q5.2: per-embed privacy note (""=hide)
+      this._note = (this.getAttribute("launcher") || "circle").toLowerCase() === "note";
+      this._left = (this.getAttribute("side") || "right").toLowerCase() === "left";
+      // Q5: corner-fold + badge-corner share one 4-corner vocabulary (discrete → attribute).
+      this._fold = CORNERS.has(this.getAttribute("corner-fold")) ? this.getAttribute("corner-fold") : "none";
+      let bc = this.getAttribute("badge-corner");
+      bc = CORNERS.has(bc) ? bc : "top-right";
+      // Conflict rule: the badge must never sit on the folded corner — dodge to the horizontally
+      // opposite corner (same edge). Documented in EMBEDDING.md so the auto-move never surprises.
+      this._badgeCorner = this._fold === bc ? OPPOSITE_H[bc] : bc;
+      this._draggable = this.getAttribute("draggable") === "true";                 // D2: chat-head drag
+      if (this.hasAttribute("draggable")) this.draggable = false;                  // kill native DnD
+
+      this._launcher = root.querySelector(".launcher");
+      this._panel = root.querySelector(".panel");
+      this._badge = root.querySelector(".badge");
+      if (this._note) this._launcher.classList.add("note");            // Addendum B: post-it launcher
+      if (this._fold !== "none") this._launcher.classList.add("fold-" + this._fold);
+      this._badge.classList.add("bc-" + this._badgeCorner);            // Q5: placed corner + conflict-dodged
+      this._applySide(this._left ? "left" : "right");
+      // Two faces, one state fan: the launcher mirrors state while closed, the header while open.
+      const lf = mountFace(root.querySelector(".launcher"), {});
+      const hf = mountFace(root.querySelector(".hface"), { live: root.querySelector("[data-qee-live]") });
+      const each = (fn) => [lf, hf].forEach(fn);
+      this.face = {
+        state: (n) => each((f) => f.state(n)),
+        wink: () => each((f) => f.wink()),
+        acknowledge: () => each((f) => f.acknowledge()),
+        happy: () => each((f) => f.happy()),
+        reactToVerdict: (d) => each((f) => f.reactToVerdict(d)),
+        destroy: () => each((f) => f.destroy()),
+      };
+
+      this._launcher.addEventListener("click", () => { if (this._wasDrag) { this._wasDrag = false; return; } this._toggle(); });
+      if (this._draggable) { this._restorePos(); this._setupDrag(); }
+      root.querySelector(".close").addEventListener("click", () => this._close());
+      root.querySelector("form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const v = root.querySelector("#qee-cq").value.trim();
+        if (v) { root.querySelector("#qee-cq").value = ""; this._submit(v); }
+      });
+      // Focus trap + Escape while the dialog is open.
+      this._panel.addEventListener("keydown", (e) => this._trap(e));
+      // Delegated, interceptable source clicks (Addendum A cond.3 / WebView cond. Addendum C2).
+      root.addEventListener("click", (e) => this._onSourceClick(e));
+
+      this._boot();
+    }
+
+    async _boot() {
+      const root = this._root, cfg = await protocol.config();
+      this._cfg = cfg;
+      // Pick the language from what the server actually speaks; merge its strings over the English
+      // fallback so a missing key never renders blank.
+      this._lang = (cfg.strings && cfg.strings[this._langPref]) ? this._langPref : "en";
+      this._t = Object.assign({}, T.en, (cfg.strings && cfg.strings[this._lang]) || {});
+      root.querySelector(".wordmark").textContent = cfg.persona_name;
+      root.querySelector(".subline").textContent = this._tagline || this._t.tagline;
+      // Art. 50 first-contact AI disclosure: rendered at the top of the thread so it is visible
+      // before the first interaction; marked seen only when the panel actually opens (_open) —
+      // a visitor who never opens the chat sees it on the next page instead.
+      let aiSeen = null;
+      try { aiSeen = sessionStorage.getItem("qee-ai-noticed"); } catch { /* private mode */ }
+      if (!aiSeen) {
+        const an = root.querySelector(".ai-note");
+        an.textContent = this._t.ai_notice; an.hidden = false;
+        this._aiNoticePending = true;
+      }
+      const priv = root.querySelector(".privacy");
+      const note = this._privacy != null ? this._privacy : (cfg.privacy_note || "");
+      if (note) priv.innerHTML = esc(note); else priv.hidden = true;
+      root.querySelector(".send").setAttribute("aria-label", this._t.send);
+      root.querySelector("#qee-cq").placeholder = this._t.ph;
+      if (!this._freetext) root.querySelector("form").hidden = true;  // chips-only mode
+      this._globalChips = (cfg.chips && cfg.chips[this._lang]) || (cfg.chips && cfg.chips.en) || [];
+      await this._loadSiteChips();
+      this._renderChips();
+    }
+
+    async _loadSiteChips() {
+      const url = this.getAttribute("site-chips") || "/site-chips.json";
+      let cfg = {};
+      try { cfg = await (await fetch(url)).json(); } catch { cfg = {}; }
+      const entry = cfg[this._page] || null;
+      this._pageChips = entry && Array.isArray(entry.chips) ? entry.chips.slice(0, 3) : null;
+      if (entry && entry.announce) this._maybeAnnounce();
+    }
+
+    // The ONLY path that lights `attention`: a curated, signed site-chips entry, once per session.
+    _maybeAnnounce() {
+      let seen = null;
+      try { seen = sessionStorage.getItem("qee-announced:" + this._page); } catch { /* private mode */ }
+      if (seen) return;
+      try { sessionStorage.setItem("qee-announced:" + this._page, "1"); } catch { /* ignore */ }
+      this.face.state("attention");
+      this._badge.hidden = false;
+    }
+
+    _renderChips() {
+      const box = this._root.querySelector(".chips");
+      box.textContent = "";
+      (this._pageChips || this._globalChips).forEach((c) => {
+        const b = document.createElement("button");
+        b.className = "chip"; b.type = "button"; b.textContent = c;
+        b.addEventListener("click", () => { if (this._panel.hidden) this._open(); this._submit(c); });
+        box.appendChild(b);
+      });
+    }
+
+    _toggle() { this._panel.hidden ? this._open() : this._close(); }
+
+    _reduce() { return matchMedia("(prefers-reduced-motion: reduce)").matches; }
+
+    // Q5.4: a lightweight, fluid open/close — a short fade + rise/scale from the launcher corner
+    // (transform-origin is set by CSS per side). Transform + opacity only → GPU, no layout, and (unlike the
+    // old FLIP that scaled the whole panel from the tiny launcher rect) no content distortion / jank.
+    _open() {
+      clearTimeout(this._closeT);
+      const p = this._panel;
+      p.hidden = false;
+      this._launcher.style.opacity = "0";  // launcher crossfades out; the panel rises from its corner
+      this._lockScroll();
+      this._bindViewport();
+      this._launcher.setAttribute("aria-expanded", "true");
+      this._badge.hidden = true;
+      this.face.state("idle");  // clear a pending `attention` once acknowledged
+      if (this._aiNoticePending) {   // the disclosure is on screen now — that is the first contact
+        this._aiNoticePending = false;
+        try { sessionStorage.setItem("qee-ai-noticed", "1"); } catch { /* ignore */ }
+      }
+      if (this._reduce()) {
+        p.style.transform = ""; p.style.opacity = "1";   // no travel — just fade in
+      } else {
+        p.style.transform = PANEL_OFF; p.style.opacity = "0";
+        void p.offsetWidth;                              // flush the start state
+        p.classList.add("animating");
+        requestAnimationFrame(() => { p.style.transform = ""; p.style.opacity = "1"; });  // → rest (translateZ)
+        this._closeT = setTimeout(() => {
+          p.classList.remove("animating"); p.style.transition = ""; p.style.transform = ""; p.style.opacity = "";
+        }, 240);
+      }
+      (this._freetext ? this._root.querySelector("#qee-cq")
+        : this._root.querySelector(".close")).focus();
+    }
+
+    _close() {
+      const p = this._panel;
+      this._unbindViewport();
+      this._unlockScroll();
+      this._launcher.setAttribute("aria-expanded", "false");
+      const finish = () => {
+        p.hidden = true; p.classList.remove("animating");
+        p.style.transition = ""; p.style.transform = ""; p.style.opacity = "";
+        this._launcher.style.opacity = "";   // restore/crossfade the launcher back in
+        this._launcher.focus();
+      };
+      clearTimeout(this._closeT);
+      if (this._reduce()) {
+        p.classList.add("animating"); p.style.opacity = "0";
+        this._closeT = setTimeout(finish, 140);
+        return;
+      }
+      p.classList.add("animating");
+      requestAnimationFrame(() => { p.style.transform = PANEL_OFF; p.style.opacity = "0"; });  // fade + sink
+      this._closeT = setTimeout(finish, 200);
+    }
+
+    // Addendum C1: keep the bottom-sheet inside the visible viewport when the on-screen keyboard opens.
+    _bindViewport() {
+      const vv = window.visualViewport;
+      if (!vv) return;                                   // feature-detected — WebViews without it just skip
+      this._vv = () => {
+        this._panel.style.setProperty("--qee-vvh", vv.height + "px");
+        const msgs = this._root.querySelector(".msgs");
+        if (msgs) msgs.scrollTop = msgs.scrollHeight;
+      };
+      vv.addEventListener("resize", this._vv);
+      vv.addEventListener("scroll", this._vv);
+      this._vv();
+    }
+
+    _unbindViewport() {
+      const vv = window.visualViewport;
+      if (this._vv && vv) { vv.removeEventListener("resize", this._vv); vv.removeEventListener("scroll", this._vv); }
+      this._vv = null;
+      this._panel.style.removeProperty("--qee-vvh");
+    }
+
+    // Addendum C1: lock the page behind the open bottom-sheet (mobile only); restore on close/disconnect.
+    _lockScroll() {
+      if (!matchMedia("(max-width: 480px)").matches) return;
+      this._htmlOverflow = document.documentElement.style.overflow;
+      document.documentElement.style.overflow = "hidden";
+    }
+
+    _unlockScroll() {
+      if (this._htmlOverflow === undefined) return;
+      document.documentElement.style.overflow = this._htmlOverflow;
+      this._htmlOverflow = undefined;
+    }
+
+    _applySide(side) {
+      const left = side === "left";
+      this._launcher.classList.toggle("side-left", left);
+      this._panel.classList.toggle("side-left", left);
+      this._side = side;
+    }
+
+    // Addendum D2: the "chat-head" drag. A tap still opens; a hold/drag moves the launcher and snaps it
+    // to the nearer edge. Progressive enhancement — keyboard is unchanged; transform-only, no library.
+    _setupDrag() {
+      const el = this._launcher, reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let startX = 0, startY = 0, downT = 0, dragging = false, dx = 0, dy = 0, base = null;
+      const onMove = (e) => {
+        dx = e.clientX - startX; dy = e.clientY - startY;
+        if (!dragging && (Math.hypot(dx, dy) > 8 || Date.now() - downT >= 250)) {
+          dragging = true; base = el.getBoundingClientRect(); el.classList.add("dragging");
+          if (!this._panel.hidden) this._close();
+        }
+        if (dragging) {
+          el.style.transition = "none";
+          el.style.transform = "translate(" + dx + "px," + dy + "px)" + (reduce ? "" : " scale(1.05)");
+        }
+      };
+      const onUp = (e) => {
+        el.removeEventListener("pointermove", onMove);
+        try { el.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+        if (!dragging) return;                     // it was a tap → the click handler opens
+        this._wasDrag = true;                      // suppress the synthetic click that follows a drag
+        el.classList.remove("dragging");
+        this._snap(base, dx, dy, reduce);
+      };
+      el.addEventListener("pointerdown", (e) => {
+        if (e.button) return;
+        startX = e.clientX; startY = e.clientY; downT = Date.now(); dragging = false; dx = dy = 0;
+        try { el.setPointerCapture(e.pointerId); } catch { /* unsupported */ }
+        el.addEventListener("pointermove", onMove);
+        el.addEventListener("pointerup", onUp, { once: true });
+      });
+    }
+
+    _setRestingPos(side, top) {
+      const el = this._launcher, m = 12;         // keep a small margin inside the viewport (+ safe-area via CSS)
+      const clamped = Math.max(m, Math.min(top, innerHeight - el.offsetHeight - m));
+      el.style.bottom = "auto"; el.style.top = clamped + "px";
+      if (side === "left") { el.style.left = ""; el.style.right = "auto"; }
+      else { el.style.right = ""; el.style.left = "auto"; }
+      this._applySide(side);
+      return clamped;
+    }
+
+    _snap(base, dx, dy, reduce) {
+      const el = this._launcher;
+      const releaseLeft = base.left + dx, releaseTop = base.top + dy;   // where the finger let go
+      const side = (releaseLeft + base.width / 2) < innerWidth / 2 ? "left" : "right";
+      // Drop the drag transform BEFORE measuring, so the FLIP animates from the RELEASE point (not the
+      // drag start). Commit the resting position, measure it clean, then translate back to the release
+      // point and animate to zero.
+      el.style.transition = "none";
+      el.style.transform = "";
+      const top = this._setRestingPos(side, releaseTop);
+      this._savePos(side, top);
+      const now = el.getBoundingClientRect();
+      const cdx = releaseLeft - now.left, cdy = releaseTop - now.top;
+      if (reduce) return;                                              // snap instantly
+      el.style.transform = "translate(" + cdx.toFixed(1) + "px," + cdy.toFixed(1) + "px)";
+      void el.offsetWidth;
+      el.style.transition = "transform .2s ease";
+      requestAnimationFrame(() => { el.style.transform = ""; });
+      el.addEventListener("transitionend", () => { el.style.transition = ""; }, { once: true });
+    }
+
+    _savePos(side, top) {
+      try { localStorage.setItem("qee-launcher-pos", JSON.stringify({ side, top })); } catch { /* ignore */ }
+    }
+
+    _restorePos() {
+      let pos = null;
+      try { pos = JSON.parse(localStorage.getItem("qee-launcher-pos") || "null"); } catch { pos = null; }
+      if (pos && (pos.side === "left" || pos.side === "right")) this._setRestingPos(pos.side, pos.top);
+    }
+
+    disconnectedCallback() {
+      this._unbindViewport();
+      this._unlockScroll();
+      if (this.face) this.face.destroy();
+    }
+
+    _trap(e) {
+      if (e.key === "Escape") { e.stopPropagation(); this._close(); return; }
+      if (e.key !== "Tab") return;
+      const f = [...this._panel.querySelectorAll("button, [href], input, [tabindex]:not([tabindex='-1'])")]
+        .filter((el) => !el.hidden && el.offsetParent !== null);
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1], active = this._root.activeElement;
+      if (e.shiftKey && active === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+    }
+
+    _onSourceClick(e) {
+      const a = e.target.closest("a[data-qee-src]");
+      if (!a) return;
+      e.preventDefault();  // we control navigation, so a host (e.g. a WebView) can intercept it
+      const handled = !this.dispatchEvent(new CustomEvent("qee:source",
+        { detail: { href: a.href, title: a.textContent }, bubbles: true, composed: true, cancelable: true }));
+      if (!handled) window.open(a.href, "_blank", "noopener");
+    }
+
+    async _submit(question) {
+      const root = this._root, t = this._t, msgs = root.querySelector(".msgs");
+      msgs.insertAdjacentHTML("beforeend", `<div class="q">${esc(question)}</div>`);
+      const card = document.createElement("div");
+      card.className = "card";
+      card.innerHTML = `<span class="answer thinking">${t.thinking}</span>`;
+      msgs.appendChild(card);
+      msgs.scrollTop = msgs.scrollHeight;
+      this.face.state("thinking");
+      let data;
+      try {
+        // Send the PRIOR turns (not yet this one) so a follow-up resolves server-side.
+        data = await protocol.ask({ question, page: this._page, lang: this._lang,
+          history: this._history });
+      } catch {
+        card.innerHTML = this._cardBody({ answer: t.err, verdict: "error" });
+        this.face.state("error");
+        return;
+      }
+      card.innerHTML = this._cardBody(data);
+      this.face.reactToVerdict(data);
+      this._wireFeedback(card, data);
+      // Remember this turn (capped at 3) for the next follow-up. Store the RESOLVED question so a
+      // second-hop coreference has clean context; `resolved_question` == question when nothing changed.
+      if (data.verdict !== "error") {
+        this._history.push({ q: data.resolved_question || question, a: String(data.answer || "") });
+        if (this._history.length > 3) this._history.shift();
+      }
+      msgs.scrollTop = msgs.scrollHeight;
+      this._mermaid(card);
+    }
+
+    // One feedback bit per answered card (Q16). Stroke glyphs only, no free-text; one vote then dead.
+    // `d` is the ask response: for a rewritten follow-up the feedback carries the RESOLVED question (so
+    // the server's cache key matches) and the `rewritten` bit (QD1).
+    _wireFeedback(scope, d) {
+      const row = scope.querySelector("[data-qee-fb]");
+      if (!row) return;
+      const vote = (signal) => {
+        row.querySelectorAll(".fb-b").forEach((b) => { b.disabled = true; });
+        protocol.feedback({ question: d.resolved_question || d.question, signal,
+          page: this._page, rewritten: !!d.rewritten });
+        if (signal === "up") { this.face.happy(); }
+        else { this.face.acknowledge(); row.querySelector("[data-fb-msg]").textContent = this._t.noted; }
+      };
+      row.querySelectorAll(".fb-b").forEach(
+        (b) => b.addEventListener("click", () => vote(b.getAttribute("data-fb"))));
+    }
+
+    _cardBody(d) {
+      // A cache hit is not hidden, it's explained: the same question gets the same instant answer,
+      // and the tag (+ the wink the core plays) says why (Q24).
+      const badge = `<span class="badge-v">${esc(d.verdict)}</span>`
+        + (d.cached ? `<span class="cache">${esc(this._t.cached)}</span>` : "");
+      // QD1 transparency: when a follow-up was rewritten, show what it was understood as — so a wrong
+      // resolution is visible, not silent. Only on a rewrite; escaped like all visitor-derived text.
+      const understood = d.rewritten && d.resolved_question
+        ? `<div class="understood">${esc(this._t.understood)}: ${esc(d.resolved_question)}</div>` : "";
+      const mailto = this._cfg && this._cfg.mailto
+        ? `<a class="mailto" href="mailto:${esc(this._cfg.mailto)}">${this._t.ask}</a>` : "";
+      // A feedback row only on a real answer (not decline/no_coverage/error). Stroke chevrons, wired
+      // in _wireFeedback (no inline handlers). The micro-copy is set via textContent, never innerHTML.
+      const fb = d.verdict === "answer" ? `<div class="fb" data-qee-fb>
+        <span class="fb-q">${esc(this._t.fb_prompt)}</span>
+        <button type="button" class="fb-b" data-fb="up" aria-label="${esc(this._t.helpful)}"><i class="fb-i up"></i></button>
+        <button type="button" class="fb-b" data-fb="down" aria-label="${esc(this._t.unhelpful)}"><i class="fb-i down"></i></button>
+        <span class="fb-msg" data-fb-msg></span></div>` : "";
+      return `${badge}${understood}<div class="answer">${this._body(d.answer)}</div>
+        <div class="meta">${this._sources(d)}${mailto}</div>${fb}`;
+    }
+
+    // Addendum A: links-mode shows human titles; a source WITHOUT href renders as plain text (never a
+    // dead link). paths-mode keeps the technical file paths (terminal's default carried over here too).
+    _sources(d) {
+      if (this._srcMode === "none") return "";           // Q5.1: hide the sources line entirely
+      if (!d.sources || !d.sources.length) return "";
+      let inner;
+      if (this._srcMode === "paths") {
+        inner = d.sources.map((s) => esc(s.path)).join(", ");
+      } else {
+        inner = d.sources.map((s) => s.href
+          ? `<a class="src" data-qee-src href="${esc(s.href)}">${esc(s.title)}</a>`
+          : `<span class="src">${esc(s.title)}</span>`).join(", ");
+      }
+      return `${this._t.srcs}: ${inner}<br>`;
+    }
+
+    _body(text) {
+      const parts = String(text).split(/```mermaid\n?/);
+      if (parts.length === 1) return esc(text);
+      let html = esc(parts[0]);
+      for (let i = 1; i < parts.length; i++) {
+        const [code, ...rest] = parts[i].split("```");
+        html += `<pre class="mermaid">${esc(code)}</pre>` + esc(rest.join("```"));
+      }
+      return html;
+    }
+
+    async _mermaid(scope) {
+      const nodes = scope.querySelectorAll("pre.mermaid");
+      if (!nodes.length) return;
+      try {
+        const m = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
+        m.default.initialize({ startOnLoad: false, theme: mermaidTheme(nodes[0]) });
+        await m.default.run({ nodes });
+      } catch { /* leave the code block as text */ }
+    }
+  }
+
+  if (!customElements.get("qee-chat")) customElements.define("qee-chat", QeeChat);
+})();

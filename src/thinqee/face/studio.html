@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>qee · studio</title>
+<style>
+  /* Studio v2 (Q25): the shared admin design tokens — same palette as the shell (pages/shell.py).
+     System mono only: the studio is CSP-strict ('self'), no webfont ever. */
+  :root { --page:#141210; --panel:#1c1917; --fg:#e8e2d9; --dim:#97907f; --line:#2b2723; --mark:#e8873c;
+    --ok:#7ee787; --warn:#e5484d;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  * { box-sizing: border-box; }
+  /* The shared app navbar (ADR-022): NOT authored here. The widget bake (face/widget.py) drops in
+     the shell's SHELL_CSS verbatim between these markers — the token set (--qsh-*) and the .qsh-*
+     rules — so console and studio share ONE navbar definition that can't drift and renders at the
+     same height. It also supplies body/background/font, matching studio's own tokens value-for-value. */
+  /* qsh-css:begin */
+  :root{
+    color-scheme:dark;
+    --qsh-bg:#141210; --qsh-surface:#1c1917; --qsh-border:#2b2723;
+    --qsh-accent:#e8873c; --qsh-fg:#e8e2d9; --qsh-muted:#97907f;
+    --qsh-bad:#e07a5f; --qsh-warn:#e0a24f;
+    --qsh-font:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  html,body{margin:0;min-height:100dvh;background:var(--qsh-bg)}
+  body{color:var(--qsh-fg);font-family:var(--qsh-font);font-size:14px}
+  a{color:inherit}
+  .qsh-top{display:flex;align-items:center;gap:18px;padding:12px 20px;flex-wrap:wrap;
+    border-bottom:1px solid var(--qsh-border);background:var(--qsh-bg);
+    position:sticky;top:0;z-index:10}
+  .qsh-brand{display:flex;align-items:center;gap:10px;text-decoration:none;min-width:0}
+  .qsh-face{width:28px;height:auto;display:block}
+  .qsh-brand .qee-face{width:28px;height:auto;flex:0 0 auto}
+  .qsh-brand b{color:var(--qsh-accent);font-weight:600;white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis}
+  .qsh-nav{display:flex;gap:14px}
+  .qsh-nav a{color:var(--qsh-muted);text-decoration:none;font-size:13px;padding:3px 0;
+    border-bottom:1px solid transparent}
+  .qsh-nav a:hover{color:var(--qsh-fg)}
+  .qsh-nav a.on{color:var(--qsh-fg);border-bottom-color:var(--qsh-accent)}
+  .qsh-sp{flex:1}
+  .qsh-top button{color:var(--qsh-muted);background:none;border:0;font:inherit;font-size:13px;
+    cursor:pointer;padding:0}
+  .qsh-top button:hover{color:var(--qsh-fg)}
+  @media (max-width:480px){.qsh-top{gap:12px;padding:12px 14px}}
+/* qsh-css:end */
+  .qsh-status { color:var(--dim); font-size:11px; }  /* studio-only: the live save/status line */
+  /* the preview column is wide enough that Desktop mode exceeds 480px → the corner card + morph show
+     (below 480 the chat is a bottom-sheet); Mobile mode narrows the frame to 390px inside it. */
+  .wrap { display:grid; grid-template-columns: minmax(0,1fr) minmax(420px, 620px); gap:0; align-items:start; }
+  @media (max-width: 1040px) { .wrap { grid-template-columns: 1fr; } }
+  .controls { padding:18px 22px 40px; }
+  .preview { padding:18px 22px; border-left:1px solid var(--line); position:sticky; top:57px; }
+  @media (max-width: 1040px) { .preview { border-left:0; border-top:1px solid var(--line); position:static; } }
+  .tabs { display:flex; gap:6px; margin-bottom:16px; border-bottom:1px solid var(--line); }
+  .tab { background:none; border:0; border-bottom:2px solid transparent; color:var(--dim);
+    padding:8px 12px; font:inherit; font-size:13px; cursor:pointer; margin-bottom:-1px; }
+  .tab.on { color:var(--fg); border-bottom-color:var(--mark); }
+  a.tab { text-decoration:none; }
+  .panel[hidden] { display:none; }
+  h2 { font-size:12px; color:var(--dim); text-transform:uppercase; letter-spacing:.5px; margin:20px 0 10px; }
+  h2:first-child { margin-top:0; }
+  .row { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; margin-bottom:12px; }
+  label.ctl { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--dim); }
+  label.ctl input[type=color] { width:34px; height:26px; padding:0; border:1px solid var(--line);
+    border-radius:6px; background:none; cursor:pointer; }
+  label.ctl input[type=range] { width:120px; accent-color:var(--mark); }
+  input[type=text], select, button.act { background:var(--panel); color:var(--fg); border:1px solid var(--line);
+    border-radius:8px; padding:7px 11px; font:inherit; font-size:13px; cursor:pointer; }
+  input[type=text] { cursor:text; min-width:220px; }
+  button.act:hover, select:hover, input[type=text]:focus { border-color:var(--mark); outline:none; }
+  button.preset { background:var(--panel); color:var(--fg); border:1px solid var(--line);
+    border-radius:8px; padding:8px 14px; font:inherit; font-size:13px; cursor:pointer;
+    display:inline-flex; align-items:center; gap:8px; }
+  button.preset:hover { border-color:var(--mark); }
+  button.preset.on { border-color:var(--mark); color:var(--mark); }
+  button.preset .dot { width:12px; height:12px; border-radius:50%; border:1px solid var(--line);
+    display:inline-block; }
+  .plabel { color:var(--dim); font-size:11px; width:36px; }
+  /* segmented toggles */
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .seg button { background:var(--panel); color:var(--dim); border:0; border-right:1px solid var(--line);
+    padding:7px 12px; font:inherit; font-size:12px; cursor:pointer; }
+  .seg button:last-child { border-right:0; }
+  .seg button.on { background:var(--mark); color:#141210; font-weight:600; }
+  /* contrast chips */
+  .contrast { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+  .cc { font-size:11px; color:var(--dim); border:1px solid var(--line); border-radius:6px; padding:3px 8px; }
+  .cc.bad { color:var(--warn); border-color:var(--warn); }
+  .cc b { color:var(--fg); }
+  textarea.snippet { width:100%; min-height:150px; background:var(--panel); color:var(--fg);
+    border:1px solid var(--line); border-radius:8px; padding:12px; font:inherit; font-size:12px; resize:vertical; }
+  .hint { color:var(--dim); font-size:11px; line-height:1.5; margin:8px 0 0; }
+  /* the device stage */
+  .stagebar { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; margin-bottom:12px; }
+  .stageframe { width:100%; max-width:640px; height:560px; border:1px solid var(--line);
+    border-radius:14px; background:#141210; display:block; margin:0 auto; transition:width .2s, max-width .2s; }
+  .stageframe.mobile { width:390px; max-width:390px; }
+  .caption { color:var(--dim); font-size:11px; margin:10px 0 0; }
+  .copied { color:var(--ok); font-size:12px; margin-left:10px; opacity:0; transition:opacity .2s; }
+  .copied.show { opacity:1; }
+  .sim { display:flex; flex-wrap:wrap; gap:8px; }
+  .sim button { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:8px;
+    padding:8px 12px; font:inherit; font-size:13px; cursor:pointer; }
+  .sim button:hover { border-color:var(--mark); }
+</style>
+</head>
+<body>
+<!-- The shared navbar (ADR-022) is baked in from thinqee.appshell `studio_header()` between these
+     markers — one header definition for console + studio, no drift. The bake fills the empty
+     qee:begin/end face markers inside it (resolved face, offline-safe) and the qee-version marker. -->
+<!-- qsh-header:begin --><header class="qsh-top"><a class="qsh-brand" href="/console"><span class="qee-face"><!-- qee:begin --><span class="qee-face"><svg class="qee" xmlns="http://www.w3.org/2000/svg" viewBox="8.95 25.75 122.1 85.5" data-expression="idle" data-overlay="none" aria-hidden="true"><path class="qee-paren" d="M22 48 Q9 76 22 104"/><path class="qee-paren" d="M118 48 Q131 76 118 104"/><g class="qee-eye qee-eye-l"><rect class="qee-screen" x="40" y="47" width="22" height="30" rx="7"/><rect class="qee-pupil" x="48.5" y="55" width="5" height="14" rx="1.67"/><rect class="qee-lid" x="39.4" y="46.4" width="23.2" height="0"/></g><g class="qee-eye qee-eye-r"><rect class="qee-screen" x="78" y="47" width="22" height="30" rx="7"/><rect class="qee-pupil" x="86.5" y="55" width="5" height="14" rx="1.67"/><rect class="qee-lid" x="77.4" y="46.4" width="23.2" height="0"/></g><path class="qee-cross qee-cross-l" d="M40 47 L62 77 M62 47 L40 77"/><path class="qee-cross qee-cross-r" d="M78 47 L100 77 M100 47 L78 77"/><path class="qee-arc qee-arc-l" d="M40 65.6 Q51 49.4 62 65.6"/><path class="qee-arc qee-arc-r" d="M78 65.6 Q89 49.4 100 65.6"/><path class="qee-brow qee-brow-rl" d="M42 36 Q51 31 60 36"/><path class="qee-brow qee-brow-rr" d="M80 36 Q89 31 98 36"/><path class="qee-brow qee-brow-sl" d="M40 37 Q49 38 58 43"/><path class="qee-brow qee-brow-sr" d="M78 37 Q87 38 96 43"/><path class="qee-mouth qee-mouth-line" d="M62 98 L78 98"/><path class="qee-mouth qee-mouth-smile" d="M62 97 Q70 104 78 97"/><path class="qee-mouth qee-mouth-open" d="M66 98 a4 4 0 1 0 8 0 a4 4 0 1 0 -8 0"/><path class="qee-mouth qee-mouth-wave" d="M61 98 q3 -3 6 0 q3 3 6 0 q3 -3 6 0"/><path class="qee-mouth qee-mouth-grin" d="M60 96 Q70 107 80 96"/><g class="qee-hat" aria-hidden="true"></g></svg></span><style>.qee-face{display:inline-block;width:44px;aspect-ratio:122.1/85.5;flex:0 0 auto}.qee-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.qee{width:100%;height:100%;overflow:visible}.qee-paren,.qee-mouth,.qee-cross,.qee-arc{fill:none;stroke:var(--qee-accent,#e8873c);stroke-width:6.5;stroke-linecap:round;stroke-linejoin:round}.qee-brow{fill:none;stroke:var(--qee-accent,#e8873c);stroke-width:4;stroke-linecap:round;stroke-linejoin:round;opacity:0;transition:opacity .15s}.qee-screen{fill:var(--qee-accent,#e8873c)}.qee-pupil{fill:var(--qee-pupil,#0b0f14);transform-box:fill-box;transform-origin:center;transition:transform .12s}.qee-lid{fill:var(--qee-bg,#121821);transition:height .18s}.qee-eye{transition:transform .18s}.qee-eye-l{transform-origin:51px 62px}.qee-eye-r{transform-origin:89px 62px}.qee-eye-l .qee-pupil{transform:translate(var(--qee-glx,0px),var(--qee-gly,0px)) scale(var(--qee-ps,1))}.qee-eye-r .qee-pupil{transform:translate(var(--qee-grx,0px),var(--qee-gry,0px)) scale(var(--qee-ps,1))}.qee-mouth,.qee-cross,.qee-arc{opacity:0;transition:opacity .15s}.qee[data-expression="idle"] .qee-mouth-line{opacity:1}.qee[data-expression="thinking"] .qee-mouth-line{opacity:1}.qee[data-expression="answered"] .qee-mouth-smile{opacity:1}.qee[data-expression="attention"] .qee-mouth-line{opacity:1}.qee[data-expression="attention"] .qee-eye{transform:scale(1.1)}.qee[data-expression="attention"] .qee-brow-rl{opacity:1}.qee[data-expression="attention"] .qee-brow-rr{opacity:1}.qee[data-expression="declined"] .qee-mouth-line{opacity:1}.qee[data-expression="declined"] .qee-eye-l .qee-lid{height:12px}.qee[data-expression="declined"] .qee-brow-sl{opacity:1}.qee[data-expression="no_coverage"] .qee-mouth-open{opacity:1}.qee[data-expression="no_coverage"] .qee-eye{transform:scale(1.12)}.qee[data-expression="no_coverage"]{--qee-ps:1.15}.qee[data-expression="resting"] .qee-mouth-line{opacity:1}.qee[data-expression="resting"] .qee-eye-l .qee-lid{height:23.5px}.qee[data-expression="resting"] .qee-eye-r .qee-lid{height:23.5px}.qee[data-expression="resting"] .qee-pupil{opacity:0}.qee[data-expression="error"] .qee-mouth-wave{opacity:1}.qee[data-expression="error"] .qee-screen,.qee[data-expression="error"] .qee-lid,.qee[data-expression="error"] .qee-pupil{opacity:0}.qee[data-expression="error"] .qee-cross{opacity:1}.qee[data-expression="happy"] .qee-mouth-grin{opacity:1}.qee[data-expression="happy"] .qee-screen,.qee[data-expression="happy"] .qee-lid,.qee[data-expression="happy"] .qee-pupil{opacity:0}.qee[data-expression="happy"] .qee-arc{opacity:1}.qee[data-expression="wink"] .qee-mouth-smile{opacity:1}.qee[data-expression="wink"] .qee-eye-r .qee-lid{height:23.5px}.qee[data-expression="wink"] .qee-brow-rl{opacity:1}.qee[data-overlay="blink"] .qee-lid{height:23.5px}.qee[data-overlay="wink"] .qee-eye-r .qee-lid{height:23.5px}.qee[data-overlay="wink"] .qee-brow-rl{opacity:1}.qee[data-expression="thinking"] .qee-pupil{animation:qee-scan 1300ms steps(1) infinite}.qee[data-expression="thinking"] .qee-brow-rl{animation:qee-flick-l 1300ms steps(1) infinite}.qee[data-expression="thinking"] .qee-brow-rr{animation:qee-flick-r 1300ms steps(1) infinite}@keyframes qee-scan{0%,50%{transform:translateX(-3.39px)}50.01%,100%{transform:translateX(3.39px)}}@keyframes qee-flick-l{0%,50%{opacity:1}50.01%,100%{opacity:0}}@keyframes qee-flick-r{0%,50%{opacity:0}50.01%,100%{opacity:1}}@media (prefers-reduced-motion:reduce){.qee *{transition:none!important;animation:none!important}.qee[data-expression="thinking"] .qee-brow-rl{opacity:1}}</style><script type="application/json" id="qee-spec">{"grid":[140,150],"view":[8.95,25.75,122.1,85.5],"eyes":{"l":[51.0,62.0],"r":[89.0,62.0]},"rMax":4.84,"reach":40.0,"blinkMs":[4000,7000],"blinkDur":120,"winkDur":250,"trackStates":["idle","answered"]}</script><!-- qee:end --></span> <b id="qsh-name">…</b></a><nav class="qsh-nav"><a href="/console">console</a><a href="/studio" class="on">studio</a></nav><span class="qsh-sp"></span><span class="qsh-status" id="status"></span><button type="button" id="undoBtn">undo (0)</button><span id="qeeVersion" hidden><!-- qee-version:begin -->v0.8<!-- qee-version:end --></span><button type="button" id="qsh-bye">sign out</button></header><!-- qsh-header:end -->
+
+<div class="wrap">
+  <div class="controls">
+    <div class="tabs">
+      <button class="tab on" data-tab="face" type="button">Face</button>
+      <button class="tab" data-tab="theme" type="button">Theme &amp; Layout</button>
+      <button class="tab" data-tab="states" type="button">States</button>
+    </div>
+
+    <!-- Tab: Face — the shared designer is the live geometry + hat surface (tracks the cursor, all states) -->
+    <section class="panel" data-panel="face">
+      <div id="designer"></div>
+      <p class="hint">This designer is the live face preview — the tiles track the cursor and show every
+        state (click a tile to wink), and the hats preview here (hats are an occasion overlay, never baked
+        into the widget). Download a <b>faces.json</b>; the widget stage on the right uses the baked
+        character, which updates after <code>thinqee face build-widget</code> re-bakes.</p>
+    </section>
+
+    <!-- Tab: Theme & Layout -->
+    <section class="panel" data-panel="theme" hidden>
+      <h2>Presets</h2>
+      <div class="row">
+        <span class="plabel">dark</span>
+        <button class="preset" data-preset="terminal" type="button"><span class="dot" style="background:#e8873c"></span>terminal (default)</button>
+        <button class="preset" data-preset="moss" type="button"><span class="dot" style="background:#a3c76d"></span>moss</button>
+      </div>
+      <div class="row">
+        <span class="plabel">light</span>
+        <button class="preset" data-preset="light" type="button"><span class="dot" style="background:#f5f4f1"></span>light</button>
+        <button class="preset" data-preset="paper" type="button"><span class="dot" style="background:#b0512a"></span>paper</button>
+        <button class="preset" data-preset="lilac" type="button"><span class="dot" style="background:#7b5bd6"></span>lilac</button>
+        <button class="act" id="resetTheme" type="button">reset</button>
+      </div>
+
+      <h2>Colours</h2>
+      <div class="row" id="colours"></div>
+      <div class="contrast" id="contrast"></div>
+      <p class="hint">Contrast is WCAG AA (4.5:1 for text). A ⚠ pair is hard to read — pick a stronger colour.</p>
+
+      <h2>Shape &amp; type</h2>
+      <div class="row">
+        <label class="ctl">radius <input type="range" id="radius" min="0" max="24" step="1" /></label>
+        <label class="ctl">face size <input type="range" id="fsize" min="36" max="88" step="2" /></label>
+        <label class="ctl">font
+          <select id="font"><option value="mono">mono</option><option value="sans">sans</option></select>
+        </label>
+      </div>
+      <p class="hint">The style variant (Classic / Soft / Sharp, above the preview) sets radius, font and
+        shadow together; these controls fine-tune on top and win over the variant.</p>
+
+      <h2>Behaviour</h2>
+      <div class="row">
+        <label class="ctl">freetext
+          <select id="freetext"><option value="on">on</option><option value="off">off (chips only)</option></select></label>
+        <label class="ctl">sources
+          <select id="sources"><option value="links">links</option><option value="paths">paths</option>
+            <option value="none">none (hide)</option></select></label>
+        <label class="ctl">tagline <input type="text" id="tagline" placeholder="(default)" maxlength="60" /></label>
+        <label class="ctl">privacy <input type="text" id="privacy" placeholder="(default)" maxlength="80" /></label>
+      </div>
+
+      <h2>Corner chat — launcher &amp; placement</h2>
+      <div class="row" id="chatOnly">
+        <label class="ctl">launcher
+          <select id="launcher"><option value="circle">circle</option><option value="note">note</option></select></label>
+        <label class="ctl">side
+          <select id="side"><option value="right">right</option><option value="left">left</option></select></label>
+        <label class="ctl">corner-fold
+          <select id="fold"><option value="none">none</option><option value="top-left">top-left</option>
+            <option value="top-right">top-right</option><option value="bottom-left">bottom-left</option>
+            <option value="bottom-right">bottom-right</option></select></label>
+        <label class="ctl">badge-corner
+          <select id="badge"><option value="top-right">top-right</option><option value="top-left">top-left</option>
+            <option value="bottom-right">bottom-right</option><option value="bottom-left">bottom-left</option></select></label>
+        <label class="ctl">draggable
+          <select id="draggable"><option value="off">off</option><option value="on">on</option></select></label>
+      </div>
+      <div class="row">
+        <label class="ctl">tilt <input type="range" id="tilt" min="-8" max="8" step="1" /></label>
+        <label class="ctl">note radius <input type="range" id="lradius" min="0" max="20" step="1" /></label>
+        <label class="ctl">launcher size <input type="range" id="lsize" min="48" max="96" step="2" /></label>
+        <label class="ctl">launcher face <input type="range" id="lface" min="32" max="64" step="2" /></label>
+      </div>
+      <div class="row">
+        <label class="ctl">panel width <input type="range" id="pw" min="320" max="460" step="4" /></label>
+        <label class="ctl">panel height <input type="range" id="ph" min="400" max="680" step="8" /></label>
+      </div>
+
+      <h2>Export embed snippet</h2>
+      <div class="row"><button class="act" id="copySnippet" type="button">Copy snippet</button>
+        <span class="copied" id="copied">Copied ✓</span></div>
+      <textarea class="snippet" id="snippet" readonly></textarea>
+      <p class="hint">Only non-default tokens and attributes are emitted, with a
+        <code>&lt;!-- qee-widget v… --&gt;</code> version comment. Style-variant tokens are included.</p>
+    </section>
+
+    <!-- Tab: States -->
+    <section class="panel" data-panel="states" hidden>
+      <h2>Lifecycle simulation</h2>
+      <div class="sim" id="sim"></div>
+      <p class="hint">Each button sets the next (canned) verdict and asks the previewed skin, so you can see
+        the answer card in your theme. "cache hit" replays the last answer with the real cache tag + wink.
+        "announce" lights the corner-chat badge + attention face. Online, the real endpoint answers instead.</p>
+    </section>
+  </div>
+
+  <div class="preview">
+    <div class="stagebar">
+      <span class="seg" id="skinSeg"><button data-skin="terminal" class="on" type="button">Terminal</button>
+        <button data-skin="chat" type="button">Chat</button></span>
+      <span class="seg" id="deviceSeg"><button data-device="desktop" class="on" type="button">Desktop</button>
+        <button data-device="mobile" type="button">Mobile</button></span>
+      <span class="seg" id="bgSeg"><button data-bg="dark" class="on" type="button">Dark host</button>
+        <button data-bg="light" type="button">Light host</button></span>
+    </div>
+    <div class="stagebar">
+      <span class="seg" id="variantSeg"><button data-variant="classic" class="on" type="button">Classic</button>
+        <button data-variant="soft" type="button">Soft</button>
+        <button data-variant="sharp" type="button">Sharp</button></span>
+      <span class="seg" id="langSeg"><button data-lang="en" class="on" type="button">EN</button>
+        <button data-lang="de" type="button">DE</button></span>
+    </div>
+    <iframe class="stageframe" id="stage" title="widget preview"></iframe>
+    <p class="caption" id="caption">Live preview — the selected skin runs in a real device viewport
+      (media queries + the mobile bottom-sheet work). This skin is also the export target; the style
+      variant applies to the exported snippet too.</p>
+  </div>
+</div>
+
+<script src="/qee-face-designer.js"></script>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+
+  // Shared navbar (ADR-022): the brand shows the persona name — like the console — and sign-out
+  // clears the owner cookie and returns through the door, matching the console header exactly.
+  fetch("/api/config").then((r) => r.json())
+    .then((c) => { if (c && c.persona_name) $("qsh-name").textContent = c.persona_name; })
+    .catch(() => {});
+  $("qsh-bye").onclick = () => {
+    fetch("/api/owner/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+      .finally(() => { location.href = "/"; });
+  };
+
+  // The fetch-shim (offline): canned /api/config, /api/ask, /site-chips.json. It lives INSIDE the preview
+  // iframe (where the widget runs), never in the shipped widget. Online the real endpoints pass through.
+  const SHIM = `
+(function () {
+  const orig = window.fetch.bind(window);
+  const shim = window.__qeeShim = { verdict: "answer", cached: false, fail: false, lang: "en" };
+  const CONFIG = { persona_name: "Qee", mailto: null,
+    privacy_note: "Questions may be logged anonymously.",
+    chips: { en: ["What is this?", "How does it work?", "Show me a source"],
+             de: ["Was ist das?", "Wie funktioniert das?", "Zeig mir eine Quelle"] } };
+  // the per-page site-chips follow the studio's EN/DE toggle (shim.lang) so the demo localizes end-to-end.
+  // The stage previews the corner chat on the host's home page ("/"), so ONLINE it reads the deployment's
+  // real /site-chips.json entry for "/" — curated chips and the announce flow, exactly as a visitor sees them.
+  const siteChips = () => ({ "/": { announce: true,
+    chips: shim.lang === "de" ? ["Was ist das?", "Wie funktioniert das?"] : ["What is this?", "How does it work?"] } });
+  function answer(init) {
+    if (shim.fail) throw new Error("simulated failure");
+    let lang = "en";
+    try { lang = ((JSON.parse((init && init.body) || "{}").lang || "en") + "").toLowerCase().startsWith("de") ? "de" : "en"; } catch (e) {}
+    const v = ({ answer:"answer", decline:"decline", no_coverage:"no_coverage", budget:"budget",
+      rate_limited:"rate_limited" })[shim.verdict] || "answer";
+    const TX = {
+      en: { answer:"This is a preview answer, offline and model-free. It shows how a cited note renders in your theme.",
+        decline:"That's out of scope for me. I only answer from my own signed notes.",
+        no_coverage:"I don't have a note that covers this yet.",
+        budget:"I'm resting for a moment, try again shortly.",
+        rate_limited:"One at a time, please, try again in a moment." },
+      de: { answer:"Das ist eine Vorschau-Antwort, offline und ohne Modell. So sieht eine zitierte Notiz in deinem Theme aus.",
+        decline:"Das ist außerhalb meines Bereichs. Ich antworte nur aus meinen eigenen signierten Notizen.",
+        no_coverage:"Dazu habe ich noch keine Notiz.",
+        budget:"Ich ruhe kurz, versuch es gleich nochmal.",
+        rate_limited:"Eins nach dem anderen, gleich nochmal." } };
+    const texts = TX[lang];
+    return { answer: texts[v] || texts.answer, verdict: v, cached: !!shim.cached,
+      sources: v === "answer" ? [{ path:"methods/example.md", title: lang === "de" ? "Beispiel-Notiz" : "Example note", href:"" }] : [],
+      template_refs: [], lane: v === "answer" ? "craft" : null, language: lang };
+  }
+  function canned(p, init) {
+    const b = p === "/api/config" ? CONFIG : p === "/site-chips.json" ? siteChips() : answer(init);
+    return new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
+  }
+  window.fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : (input && input.url) || "";
+    const p = url.replace(/^[a-z]+:\\/\\/[^/]+/i, "").split("?")[0];
+    if (p === "/api/config" || p === "/api/ask" || p === "/site-chips.json") {
+      try { const r = await orig(input, init); if (r.ok) return r; } catch (e) {}
+      return canned(p, init);
+    }
+    return orig(input, init);
+  };
+})();`;
+
+  const TOKENS = [
+    ["--qee-accent","accent","#e8873c"], ["--qee-fg","text","#d7e0ea"], ["--qee-dim","dim","#7d8b9c"],
+    ["--qee-bg","bg","#0b0f14"], ["--qee-surface","surface","#121821"], ["--qee-border","border","#223042"],
+    ["--qee-pupil","pupil","#0b0f14"],
+  ];
+  const DEF = Object.fromEntries(TOKENS.map(([t,,d]) => [t, d]));
+  // Theme presets (Studio v2): two dark + three light families. Every value is a real widget token.
+  const PRESETS = {
+    terminal: {},
+    moss: { "--qee-accent":"#a3c76d","--qee-fg":"#dce6d5","--qee-dim":"#84937f","--qee-bg":"#0f1512",
+      "--qee-surface":"#16211a","--qee-border":"#24352a","--qee-pupil":"#0f1512","--qee-radius":"14px" },
+    light: { "--qee-accent":"#b3591b","--qee-fg":"#26241f","--qee-dim":"#77746b","--qee-bg":"#f5f4f1",
+      "--qee-surface":"#ffffff","--qee-border":"#e3e1da","--qee-pupil":"#26241f" },
+    paper: { "--qee-accent":"#B0512A","--qee-fg":"#3D2E24","--qee-dim":"#8A7361","--qee-bg":"#FAF3E7",
+      "--qee-surface":"#FFFBF2","--qee-border":"#E9DCC6","--qee-pupil":"#3D2E24","--qee-radius":"10px",
+      "--qee-font":"var(--qee-font-sans)" },
+    lilac: { "--qee-accent":"#7b5bd6","--qee-fg":"#2e2a3d","--qee-dim":"#7a748f","--qee-bg":"#f3f1fa",
+      "--qee-surface":"#fbfaff","--qee-border":"#e0dcf0","--qee-pupil":"#2e2a3d","--qee-radius":"16px",
+      "--qee-font":"var(--qee-font-sans)" },
+  };
+  // Style variants: radius + font + shadow as one hand — a token overlay under the fine-tune controls.
+  const VARIANTS = {
+    classic: {},
+    soft: { "--qee-radius":"20px", "--qee-font":"var(--qee-font-sans)",
+      "--qee-panel-shadow":"0 24px 60px rgba(0,0,0,.32)", "--qee-launcher-shadow":"0 10px 28px rgba(0,0,0,.3)" },
+    sharp: { "--qee-radius":"2px", "--qee-panel-shadow":"none", "--qee-launcher-shadow":"none" },
+  };
+  const ATTR_DEF = {
+    terminal: { freetext:"on", sources:"paths" },
+    chat: { freetext:"on", sources:"links", launcher:"circle", side:"right", fold:"none",
+      badge:"top-right", draggable:"off" },
+  };
+  let theme = {};              // token → value overrides (colour pickers, sliders, presets)
+  let variant = "classic";     // style-variant token overlay (radius/font/shadow), under `theme`
+  let preset = null;           // which preset button lights up (null = custom)
+  let skin = "terminal", device = "desktop", bg = "dark", lang = "en";
+  let stageWin = null, stageDoc = null;
+  const tag = () => (skin === "chat" ? "qee-chat" : "qee-terminal");
+  // What the stage + snippet actually see: the variant overlay with explicit theme edits on top.
+  const effTheme = () => Object.assign({}, VARIANTS[variant], theme);
+
+  // ---------- persistence ----------
+  const CTRLS = ["freetext","sources","tagline","privacy","launcher","side","fold","badge","draggable",
+    "radius","fsize","font","tilt","lradius","lsize","lface","pw","ph"];
+  function persist() {
+    const c = {}; CTRLS.forEach((id) => (c[id] = $(id).value));
+    try { localStorage.setItem("qee-studio", JSON.stringify({ theme, c, skin, device, bg, lang, variant, preset })); } catch (e) {}
+  }
+  function restore() {
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem("qee-studio") || "null"); } catch (e) {}
+    if (!s) return false;
+    theme = s.theme || {}; skin = s.skin || "terminal"; device = s.device || "desktop";
+    bg = s.bg || "dark"; lang = s.lang || "en"; variant = s.variant || "classic"; preset = s.preset || null;
+    if (s.c) CTRLS.forEach((id) => { if (s.c[id] != null) $(id).value = s.c[id]; });
+    return true;
+  }
+
+  // ---------- undo (30 snapshots: theme + controls + variant + faces) ----------
+  let hist = [], sliding = false, slideT = 0, designer = null, lastFacesStr = null;
+  function undoUi() { $("undoBtn").textContent = "undo (" + hist.length + ")"; }
+  function snapshot(facesStr) {
+    const c = {}; CTRLS.forEach((id) => (c[id] = $(id).value));
+    hist.push(JSON.stringify({ theme, c, variant, preset,
+      faces: facesStr !== undefined ? facesStr : lastFacesStr }));
+    if (hist.length > 30) hist.shift();
+    undoUi();
+  }
+  // Slider bursts collapse into ONE snapshot (taken before the first change of the burst).
+  function snapOnce(facesStr) {
+    if (!sliding) { snapshot(facesStr); sliding = true; }
+    clearTimeout(slideT); slideT = setTimeout(() => { sliding = false; }, 700);
+  }
+  function onFacesChange(F) {
+    const cur = JSON.stringify(F);
+    if (lastFacesStr !== null && cur !== lastFacesStr) { snapOnce(lastFacesStr); persist(); }
+    lastFacesStr = cur;
+    $("status").textContent = "faces v" + F.meta.version + " · " + QeeFaceDesigner.STATES.length + " expressions";
+  }
+  $("undoBtn").onclick = () => {
+    const h = hist.pop(); if (!h) return;
+    const o = JSON.parse(h);
+    theme = o.theme; variant = o.variant; preset = o.preset || null;
+    CTRLS.forEach((id) => { if (o.c && o.c[id] != null) $(id).value = o.c[id]; });
+    if (o.faces && designer && o.faces !== lastFacesStr) { lastFacesStr = o.faces; designer.setFaces(JSON.parse(o.faces)); }
+    undoUi(); syncControlsFromTheme(); syncSegs(); remountSkin(); applyLive();
+  };
+
+  // ---------- tabs ----------
+  document.querySelectorAll("button.tab").forEach((t) => t.onclick = () => {
+    document.querySelectorAll("button.tab").forEach((x) => x.classList.toggle("on", x === t));
+    document.querySelectorAll(".panel").forEach((p) => p.hidden = p.dataset.panel !== t.dataset.tab);
+  });
+
+  // ---------- colour pickers + contrast ----------
+  $("colours").innerHTML = TOKENS.map(([tok, label, def]) =>
+    `<label class="ctl">${label} <input type="color" data-tok="${tok}" value="${def}"></label>`).join("");
+  $("colours").querySelectorAll("input").forEach((inp) => inp.oninput = () => {
+    snapOnce(); preset = null;
+    theme[inp.dataset.tok] = inp.value; applyLive();
+  });
+  const tok = (name) => effTheme()[name] || DEF[name];
+  function lum(hex) {
+    const c = hex.replace("#", ""); const p = [0,2,4].map((i) => parseInt(c.substr(i,2),16)/255)
+      .map((v) => (v <= 0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055, 2.4)));
+    return 0.2126*p[0] + 0.7152*p[1] + 0.0722*p[2];
+  }
+  const ratio = (a,b) => { const L1=lum(a), L2=lum(b); return (Math.max(L1,L2)+0.05)/(Math.min(L1,L2)+0.05); };
+  function renderContrast() {
+    const pairs = [["text","bg","--qee-fg","--qee-bg"], ["text","surface","--qee-fg","--qee-surface"],
+      ["accent","bg","--qee-accent","--qee-bg"]];
+    $("contrast").innerHTML = pairs.map(([an,bn,a,b]) => {
+      const r = ratio(tok(a), tok(b)), bad = r < 4.5;
+      return `<span class="cc ${bad?"bad":""}">${an}/${bn} <b>${r.toFixed(1)}</b> ${bad?"⚠":"✓"}</span>`;
+    }).join("");
+  }
+
+  // ---------- range + select controls ----------
+  function bindRange(id, tokName, unit) {
+    $(id).oninput = () => { snapOnce(); theme[tokName] = $(id).value + unit; applyLive(); };
+  }
+  bindRange("radius", "--qee-radius", "px");
+  bindRange("fsize", "--qee-face-size", "px");
+  bindRange("tilt", "--qee-launcher-tilt", "deg");
+  bindRange("lradius", "--qee-launcher-radius", "px");
+  bindRange("lsize", "--qee-launcher-size", "px");
+  bindRange("lface", "--qee-launcher-face-size", "px");
+  bindRange("pw", "--qee-panel-w", "px");
+  bindRange("ph", "--qee-panel-h", "px");
+  $("font").onchange = () => { snapOnce();
+    if ($("font").value === "sans") theme["--qee-font"] = "var(--qee-font-sans)";
+    else delete theme["--qee-font"]; applyLive(); };
+  ["freetext","sources","tagline","privacy","launcher","side","fold","badge","draggable"].forEach((id) =>
+    $(id)["on" + (id === "tagline" || id === "privacy" ? "input" : "change")] = () => { snapOnce(); remountSkin(); });
+
+  function syncControlsFromTheme() {
+    const t = effTheme();
+    TOKENS.forEach(([tk,,d]) => { const el = document.querySelector(`[data-tok="${tk}"]`); if (el) el.value = t[tk] || d; });
+    $("radius").value = parseInt(t["--qee-radius"] || "12", 10);
+    $("font").value = t["--qee-font"] ? "sans" : "mono";
+    $("fsize").value = parseInt(t["--qee-face-size"] || "56", 10);
+    $("tilt").value = parseInt(t["--qee-launcher-tilt"] || "-3", 10);
+    $("lradius").value = parseInt(t["--qee-launcher-radius"] || "4", 10);
+    $("lsize").value = parseInt(t["--qee-launcher-size"] || "68", 10);
+    $("lface").value = parseInt(t["--qee-launcher-face-size"] || "52", 10);
+    $("pw").value = parseInt(t["--qee-panel-w"] || "384", 10);
+    $("ph").value = parseInt(t["--qee-panel-h"] || "600", 10);
+  }
+
+  // ---------- presets ----------
+  function syncPresetButtons() {
+    document.querySelectorAll(".preset").forEach((b) => b.classList.toggle("on", b.dataset.preset === preset));
+  }
+  document.querySelectorAll(".preset").forEach((b) => b.onclick = () => {
+    snapshot();
+    preset = b.dataset.preset;
+    theme = Object.assign({}, PRESETS[preset]);
+    if (preset === "paper" && skin === "chat") { $("launcher").value = "note"; $("fold").value = "bottom-right"; }
+    syncPresetButtons(); syncControlsFromTheme(); remountSkin(); applyLive();
+  });
+  $("resetTheme").onclick = () => { snapshot(); theme = {}; preset = null; variant = "classic";
+    syncPresetButtons(); syncSegs(); syncControlsFromTheme(); remountSkin(); applyLive(); };
+
+  // ---------- segmented toggles ----------
+  function seg(id, set) {
+    $(id).querySelectorAll("button").forEach((b) => b.onclick = () => {
+      $(id).querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+      set(b.dataset[Object.keys(b.dataset)[0]]);
+    });
+  }
+  seg("skinSeg", (v) => { skin = v; $("sources").value = ATTR_DEF[skin].sources; syncChatOnly(); remountSkin(); });
+  seg("deviceSeg", (v) => { device = v; applyDevice(); persist(); });
+  seg("bgSeg", (v) => { bg = v; applyBg(); persist(); });
+  seg("variantSeg", (v) => { snapshot(); variant = v; syncControlsFromTheme(); remountSkin(); applyLive(); });
+  seg("langSeg", (v) => { lang = v; remountSkin(); });
+  function syncSegs() {
+    [["skinSeg","skin",skin],["deviceSeg","device",device],["bgSeg","bg",bg],
+     ["variantSeg","variant",variant],["langSeg","lang",lang]].forEach(([id, key, val]) =>
+      document.querySelectorAll("#" + id + " button").forEach((x) => x.classList.toggle("on", x.dataset[key] === val)));
+    syncPresetButtons();
+  }
+  function syncChatOnly() { $("chatOnly").style.opacity = skin === "chat" ? "1" : ".4"; }
+  function applyDevice() { $("stage").classList.toggle("mobile", device === "mobile"); }
+  function applyBg() { if (stageDoc) stageDoc.body.style.background = bg === "light" ? "#f4f1ea" : "#0c0a09"; }
+
+  // ---------- the device stage (iframe) ----------
+  function stageSrcdoc() {
+    return `<!doctype html><html><head><meta charset="utf-8">`
+      + `<meta name="viewport" content="width=device-width, initial-scale=1">`
+      + `<style>html,body{margin:0;height:100%}body{background:#0c0a09;overflow:hidden}</style>`
+      + `<script>${SHIM}<\/script></head><body><script type="module" src="/widget.js"><\/script></body></html>`;
+  }
+  function buildStage() {
+    const f = $("stage");
+    f.onload = () => {
+      stageWin = f.contentWindow; stageDoc = f.contentDocument;
+      stageWin.customElements.whenDefined(tag()).then(() => { applyBg(); mountSkin(true); });
+    };
+    f.srcdoc = stageSrcdoc();
+  }
+
+  function currentEl() { return stageDoc && stageDoc.querySelector("qee-terminal, qee-chat"); }
+  function applyThemeTo(el) {
+    el.removeAttribute("style");
+    Object.entries(effTheme()).forEach(([k, v]) => el.style.setProperty(k, v));
+  }
+  function previewAttrs() {
+    const a = exportAttrs(true);
+    if (skin === "chat") { a.page = "/"; a["site-chips"] = "/site-chips.json"; }
+    return a;
+  }
+  function mountSkin(open) {
+    if (!stageDoc) return;
+    const old = currentEl(); if (old) old.remove();
+    if (stageWin && stageWin.__qeeShim) stageWin.__qeeShim.lang = lang;   // shim localizes chips/answers
+    const el = stageDoc.createElement(tag());
+    el.setAttribute("lang", lang);   // the EN/DE toggle drives the skin's language (chips + UI + shim answers)
+    Object.entries(previewAttrs()).forEach(([k, v]) => el.setAttribute(k, v));
+    applyThemeTo(el);
+    stageDoc.body.appendChild(el);
+    // auto-open the chat panel so its layout is visible — but NOT when provoking `announce`
+    // (there the launcher must stay closed so the badge + attention face are visible).
+    if (skin === "chat" && open) setTimeout(() => { const l = el.shadowRoot && el.shadowRoot.querySelector(".launcher"); if (l) l.click(); }, 260);
+  }
+  function remountSkin() { renderSnippet(); persist(); if (stageDoc) mountSkin(true); }
+  function applyLive() {
+    const el = currentEl(); if (el) applyThemeTo(el);
+    document.documentElement.style.cssText = "";                 // recolour the header mascot too
+    Object.entries(effTheme()).forEach(([k, v]) => document.documentElement.style.setProperty(k, v));
+    renderContrast(); renderSnippet(); persist();
+  }
+
+  // ---------- snippet export ----------
+  function exportAttrs(all) {
+    const a = {}, d = ATTR_DEF[skin];
+    if ($("freetext").value === "off") a.freetext = "false";
+    const sd = $("sources").value; if (all || sd !== d.sources) a["sources-display"] = sd;
+    const tg = $("tagline").value.trim(); if (tg) a.tagline = tg;
+    const pv = $("privacy").value.trim(); if (pv) a.privacy = pv;
+    if (skin === "chat") {
+      if (all || $("launcher").value !== d.launcher) a.launcher = $("launcher").value;
+      if (all || $("side").value !== d.side) a.side = $("side").value;
+      if (all || $("fold").value !== d.fold) a["corner-fold"] = $("fold").value;
+      if (all || $("badge").value !== d.badge) a["badge-corner"] = $("badge").value;
+      if ($("draggable").value === "on") a.draggable = "true";
+    }
+    return a;
+  }
+  function version() { return ($("qeeVersion").textContent || "v0").trim(); }
+  function renderSnippet() {
+    const a = exportAttrs(false);
+    const attrStr = Object.entries(a).map(([k, v]) => ` ${k}="${v}"`).join("");
+    const style = Object.entries(effTheme()).map(([k, v]) => `${k}:${v};`).join(" ");
+    const styleAttr = style ? ` style="${style}"` : "";
+    $("snippet").value = `<!-- qee-widget ${version()} · variant: ${variant} -->\n<${tag()}${attrStr}${styleAttr}></${tag()}>\n`
+      + `<script type="module" src="/widget.js"><\/script>`;
+  }
+  $("copySnippet").onclick = () => {
+    $("snippet").select();
+    try { navigator.clipboard.writeText($("snippet").value); } catch (e) { document.execCommand("copy"); }
+    $("copied").classList.add("show"); setTimeout(() => $("copied").classList.remove("show"), 1400);
+  };
+
+  // ---------- states sim ----------
+  const SIM = [
+    ["ask (answer)", { verdict:"answer" }], ["cache hit → wink", { verdict:"answer", cached:true }],
+    ["decline", { verdict:"decline" }], ["no_coverage", { verdict:"no_coverage" }],
+    ["429 / budget", { verdict:"budget" }], ["error", { fail:true }],
+    ["announce (badge + attention)", { announce:true }], ["→ idle", { idle:true }],
+  ];
+  $("sim").innerHTML = SIM.map((s, i) => `<button type="button" data-i="${i}">${s[0]}</button>`).join("");
+  $("sim").querySelectorAll("button").forEach((b) => b.onclick = () => {
+    const cfg = SIM[+b.dataset.i][1];
+    if (cfg.announce) return provokeAnnounce();
+    if (!stageWin) return;
+    const sh = stageWin.__qeeShim; if (!sh) return;
+    sh.fail = !!cfg.fail; sh.cached = !!cfg.cached; if (cfg.verdict) sh.verdict = cfg.verdict;
+    if (cfg.idle) { mountSkin(true); return; }
+    askPreview();
+  });
+  function askPreview() {
+    const el = currentEl(); if (!el || !el.shadowRoot) return;
+    // open the chat panel first, so a form-submitted answer card isn't rendered inside a hidden panel
+    if (skin === "chat") {
+      const p = el.shadowRoot.querySelector(".panel"), l = el.shadowRoot.querySelector(".launcher");
+      if (p && p.hidden && l) l.click();
+    }
+    const chip = el.shadowRoot.querySelector(".chip");
+    if (chip) return chip.click();
+    const input = el.shadowRoot.querySelector('input[type="text"]'), form = el.shadowRoot.querySelector("form");
+    if (input && form) { input.value = "Preview question";
+      form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event("submit", { cancelable: true })); }
+  }
+  // Provoke the corner-chat announce (badge + attention) — clears the once-per-session guard, shows the chat.
+  function provokeAnnounce() {
+    if (skin !== "chat") { skin = "chat"; $("sources").value = ATTR_DEF.chat.sources; syncSegs(); syncChatOnly(); }
+    try { stageWin.sessionStorage.removeItem("qee-announced:/"); } catch (e) {}
+    renderSnippet(); persist();
+    mountSkin(false);   // stay closed so the badge + attention face are visible on the launcher
+  }
+
+  // ---------- boot ----------
+  restore();
+  syncControlsFromTheme(); syncChatOnly(); syncSegs();
+  applyDevice(); undoUi();
+  Object.entries(effTheme()).forEach(([k, v]) => document.documentElement.style.setProperty(k, v));
+  renderContrast(); renderSnippet();
+  if (window.QeeFaceDesigner) {
+    designer = QeeFaceDesigner.mount($("designer"), { facesUrl: "/faces.json", onChange: onFacesChange });
+  }
+  buildStage();
+})();
+</script>
+</body>
+</html>
