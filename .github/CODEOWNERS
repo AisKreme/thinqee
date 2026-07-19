@@ -1,0 +1,4 @@
+# Engine-wide ownership: every change to main needs the maintainer's review (enforced by branch
+# protection — "require review from Code Owners"). Persona repos get their own scaffolded CODEOWNERS
+# scoped to /knowledge/ + /evals/ (see docs/collaboration.md).
+* @AisKreme
