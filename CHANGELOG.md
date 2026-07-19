@@ -6,6 +6,12 @@ and 1.0.0 waits on the first observed real-world fork.
 
 ## [Unreleased]
 
+## [0.9.2] — 2026-07-19
+
+The README is also PyPI's project description, and the Qee face image was linked by a relative path
+that only GitHub can resolve — broken image on pypi.org. Absolute raw.githubusercontent URL now;
+renders in both places. Docs-only, no functional change.
+
 ## [0.9.1] — 2026-07-19
 
 `thinqee --version` in the 0.9.0 wheel reported 0.8.0: the version lived twice (pyproject + a

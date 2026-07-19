@@ -1,4 +1,5 @@
-<img src="assets/qee-idle.svg" alt="Qee, thinqee's face" height="60" align="left" />
+<!-- absolute URL: the README is also PyPI's project description, where a relative path 404s -->
+<img src="https://raw.githubusercontent.com/AisKreme/thinqee/main/assets/qee-idle.svg" alt="Qee, thinqee's face" height="60" align="left" />
 
 # thinqee
 
