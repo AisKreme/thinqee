@@ -10,7 +10,7 @@ the notes is declined honestly, in that person's voice. The persona is **config,
 <br clear="left" />
 
 [![CI](https://github.com/AisKreme/thinqee/actions/workflows/ci.yml/badge.svg)](https://github.com/AisKreme/thinqee/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/thinqee)](https://pypi.org/project/thinqee/)
+[![PyPI](https://img.shields.io/pypi/v/thinqee?color=blue)](https://pypi.org/project/thinqee/)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 `thinqee` is **persona-agnostic**: it contains no one's data. You install the engine and point it at
