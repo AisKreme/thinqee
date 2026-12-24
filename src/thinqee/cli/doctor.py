@@ -102,6 +102,7 @@ def run_doctor(kb_path: str | Path | None = None) -> int:
                "voice.yaml present" if kb.voice else "none — refusals use neutral engine copy")
         _check_examples(r, settings)
 
+    _check_prompts(r, settings)
     _check_face(r, settings)
 
     for extra, module in _EXTRAS:
@@ -204,6 +205,25 @@ def _check_examples(r: _Report, settings) -> None:
     if files:
         r.line(_WARN, "examples", f"still the text from 'thinqee init' in {', '.join(files)} "
                "(search for DELETE)")
+
+
+def _check_prompts(r: _Report, settings) -> None:
+    """A prompt of your own that cannot be read fails every question. One with a name of its own does nothing."""
+    from thinqee.agents.prompts import load_prompt_text, names
+    from thinqee.config import ConfigError
+
+    used = []
+    for path in sorted(Path(settings.prompts_dir).glob("*.md")):
+        if path.stem in names():
+            try:
+                load_prompt_text(path.stem, override_dir=path.parent)
+                used.append(path.stem)
+            except ConfigError as exc:
+                r.line(_FAIL, "prompts", str(exc))
+        elif path.name != "README.md":
+            r.line(_WARN, "prompts", f"{path.name} does nothing, the engine knows: {', '.join(names())}")
+    if used:
+        r.line(_OK, "prompts", f"your own: {', '.join(used)}")
 
 
 def _check_face(r: _Report, settings) -> None:

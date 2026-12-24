@@ -397,6 +397,20 @@ def test_doctor_names_the_files_that_still_wait_for_the_owner(tmp_path) -> None:
     assert r.exit_code == 0 and "voice.yaml present" in r.output and "guardrails.md" not in r.output, r.output
 
 
+@pytest.mark.parametrize(("file", "content", "line"), [
+    ("gatekeeper.md", b"Be brief.", "✓ prompts  your own: gatekeeper"),
+    ("gatekeeper.md", "Sei höflich.".encode("cp1252"), "✗ prompts"),  # `ask` would fail on it
+    ("gate-keeper.md", b"Be brief.", "⚠ prompts  gate-keeper.md does nothing"),
+])
+def test_doctor_reads_the_prompts_of_your_own(tmp_path, file, content, line) -> None:
+    runner.invoke(app, ["init", str(tmp_path / "p"), "--name", "P"])
+    knowledge = str(tmp_path / "p" / "knowledge")
+    assert " prompts  " not in runner.invoke(app, ["doctor", "--kb", knowledge], env=READY).output
+    (tmp_path / "p" / "prompts" / file).write_bytes(content)
+    r = runner.invoke(app, ["doctor", "--kb", knowledge], env=READY)
+    assert line in r.output and r.exit_code == (1 if "✗" in line else 0), r.output
+
+
 # --- Q18: thinqee mcp --owner ------------------------------------------------------------------
 
 def test_mcp_owner_remote_without_token_fails_fast(monkeypatch) -> None:

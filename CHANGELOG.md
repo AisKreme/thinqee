@@ -171,8 +171,8 @@ what an older version stored. Every script and every emoji stays as it was typed
 - A draft was written to a file the model named, and the model had just read somebody else's website. Such a
   page could have it replace a signed note. A draft now stays in its folder and never takes the name of a note
   that exists. The console and the owner tools for agents name a free file as well.
-- Characters that cannot be seen are left out when notes are read. A model reads them, so a note from a pull
-  request could tell it something its owner never saw.
+- Characters that cannot be seen are left out when notes and your own prompts are read. A model reads them, so
+  a note from a pull request could tell it something its owner never saw.
 - `thinqee add --site` fetches web pages only. A sitemap with `file://` addresses could send files from your
   computer to the model.
 - `drafted_by` names the model that wrote the draft, also with `AI_MODEL_INTERVIEWER`.
@@ -283,6 +283,8 @@ the address of the collector. Traces used to be sent to an address where nobody 
 - What goes to PyPI is the very file that CI has installed in an empty folder and started. Dependabot brings
   the pinned actions and images up to date once a month.
 - `thinqee doctor` no longer calls the observability extra installed when a part of it is missing.
+- It also reads the prompts of your own. One that isn't saved as UTF-8 fails every question, and one with a name
+  the engine doesn't know does nothing.
 
 ## [0.9.2] — 2026-07-19
 

@@ -14,15 +14,28 @@ import re
 from importlib import resources
 from pathlib import Path
 
+from thinqee.config import ConfigError
+from thinqee.text import printable
+
 _VERSION_RE = re.compile(r"prompt_version:\s*([^\s>]+)")
 
 
+def names() -> list[str]:
+    """The prompts the engine asks for: a file in ``prompts/`` with another name does nothing."""
+    files = resources.files("thinqee.prompts").iterdir()
+    return sorted(file.name.removesuffix(".md") for file in files if file.name.endswith(".md"))
+
+
 def load_prompt_text(name: str, *, override_dir: str | Path | None = None) -> str:
-    """Return the raw text of prompt ``name`` (without the ``.md``), override taking precedence."""
+    """Return the text of prompt ``name`` (without the ``.md``), override taking precedence. An override is
+    read like a note: without a byte order mark, and without characters its owner cannot see."""
     if override_dir is not None:
         candidate = Path(override_dir) / f"{name}.md"
         if candidate.is_file():
-            return candidate.read_text(encoding="utf-8")
+            try:
+                return printable(candidate.read_text(encoding="utf-8-sig"))
+            except UnicodeDecodeError as exc:
+                raise ConfigError(f"{candidate}: is not saved as UTF-8") from exc
     return resources.files("thinqee.prompts").joinpath(f"{name}.md").read_text(encoding="utf-8")
 
 

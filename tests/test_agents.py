@@ -12,9 +12,10 @@ from thinqee import voice
 from thinqee.agents.answerer import answer
 from thinqee.agents.gatekeeper import build_gatekeeper, classify, deterministic_screen
 from thinqee.agents.pipeline import ask
+from thinqee.agents.prompts import load_prompt_text
 from thinqee.agents.schemas import Answer, Verdict
 from thinqee.backend import build_model
-from thinqee.config import get_settings
+from thinqee.config import ConfigError, get_settings
 from thinqee.kb.loader import load_kb
 from thinqee.kb.models import Lane
 
@@ -45,6 +46,15 @@ def test_deterministic_screen_declines(text: str, reason: str) -> None:
     assert result is not None
     assert result.verdict == Verdict.DECLINE
     assert result.decline_reason == reason
+
+
+def test_a_prompt_of_your_own_is_read_like_a_note(tmp_path) -> None:
+    own = tmp_path / "gatekeeper.md"
+    own.write_text("Be brief.\u200b\U000e0041", encoding="utf-8-sig")  # a mark in front, a tag nobody sees
+    assert load_prompt_text("gatekeeper", override_dir=tmp_path) == "Be brief."
+    own.write_bytes("Sei höflich.".encode("cp1252"))
+    with pytest.raises(ConfigError, match="gatekeeper.md: is not saved as UTF-8"):
+        load_prompt_text("gatekeeper", override_dir=tmp_path)
 
 
 def test_deterministic_screen_passes_normal_question() -> None:
