@@ -43,6 +43,8 @@ turned up.
 - **`THINQEE_OWNER_TOKEN`** needs at least 32 characters, or the server does not start.
 - **`faces.json`** may hold colours, path data and plain SVG shapes. If yours has more, the start-up log says
   what, and there is no widget until it is gone. `thinqee doctor` tells you beforehand.
+- **The colours of the widget** are those of your `faces.json` now, and a token on `:root` reaches it. If you
+  have an old `--qee-…` in the stylesheet of your site that never did anything, it does now.
 - **The answer cache** starts empty, because its keys are made differently. `PROMPT_VERSION` is no longer
   needed.
 
@@ -227,6 +229,11 @@ The widget, the favicon and the studio wear the face of your persona, also when 
 another folder. A `faces.json` with a mistake used to take the widget away without a word. The log says why.
 `thinqee face preview` showed the engine's face, whatever was in your workspace. It shows yours, and names a
 port that is taken.
+
+The shape of a face of your own reached the widget, its colours didn't: on every page it was the orange of
+thinqee's own face, also in a new workspace, whose face is meant to be grey. A theme on `:root` had no effect
+either, although the guide promised it. Both work, and the pickers and the contrast check in the studio start
+from the colours of your face. For Qee nothing changes.
 
 ### Every setting in one place
 

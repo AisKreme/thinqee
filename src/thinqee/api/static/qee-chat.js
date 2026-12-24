@@ -8,91 +8,96 @@
 
   const CSS = `
 :host {
-  /* --- the Token API (Q4.0): set any of these on the host/an ancestor to theme Qee + the chrome --- */
-  --qee-accent: #e8873c; --qee-fg: #d7e0ea; --qee-dim: #7d8b9c;
-  --qee-bg: #0b0f14; --qee-surface: #121821; --qee-border: #223042;
-  --qee-pupil: #0b0f14;
-  --qee-radius: 10px;
-  --qee-divider: 1px dashed var(--qee-border);           /* dashed hairline, inset from the sides */
-  --qee-panel-shadow: 0 12px 40px rgba(0,0,0,.4);        /* soft shadow so the note lifts off the page */
-  --qee-panel-w: 384px; --qee-panel-h: 600px;            /* the host sizes the open panel (desktop); the
-                                                            height is always capped to the viewport (dvh) below */
-  --qee-space-1: 8px; --qee-space-2: 12px; --qee-space-3: 18px;   /* compact rhythm — less whitespace */
+  /* The token API. The widget reads --qee-* and never sets it here: what :host declares wins over what it
+     inherits, and a site that themes itself on :root would not reach the widget. So everything below reads
+     --_*, which is the site's token or the default. The two font stacks are the exception: a site's
+     --qee-font can point to one of them. */
   --qee-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --qee-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --qee-font: var(--qee-font-mono);
-  --qee-msg-bg: var(--qee-surface); --qee-msg-fg: var(--qee-fg);
-  /* corner placement + note-launcher look — overridable per embedding */
-  --qee-launcher-inset-x: 20px; --qee-launcher-inset-y: 20px;
-  --qee-launcher-tilt: -3deg; --qee-launcher-surface: var(--qee-surface);
-  --qee-launcher-radius: 4px;                 /* crisp paper by default; set to var(--qee-radius) to round it */
-  --qee-launcher-shadow: 0 6px 20px rgba(0,0,0,.28);
-  --qee-badge-offset: 4px;                    /* stepless distance of the announce dot from its corner */
-  --qee-launcher-size: 68px;                  /* the launcher button (same for circle + note) */
-  --qee-face-size: 52px;                      /* the panel-header face — bump it on the host to enlarge Qee */
-  --qee-launcher-face-size: 52px;             /* Qee's face size inside the launcher — SAME in circle + note */
-  font-family: var(--qee-font); color: var(--qee-fg);
+  --_accent: var(--qee-accent, var(--_face-accent)); --_pupil: var(--qee-pupil, var(--_face-pupil));
+  --_fg: var(--qee-fg, #d7e0ea); --_dim: var(--qee-dim, #7d8b9c);
+  --_bg: var(--qee-bg, #0b0f14); --_surface: var(--qee-surface, #121821); --_border: var(--qee-border, #223042);
+  --_msg-bg: var(--qee-msg-bg, var(--_surface)); --_msg-fg: var(--qee-msg-fg, var(--_fg));
+  --_font: var(--qee-font, var(--qee-font-mono));
+  --_radius: var(--qee-radius, 10px);
+  --_space-1: var(--qee-space-1, 8px); --_space-2: var(--qee-space-2, 12px); --_space-3: var(--qee-space-3, 18px);
+  --_divider: var(--qee-divider, 1px dashed var(--_border));                 /* a hairline, inset from the sides */
+  --_panel-shadow: var(--qee-panel-shadow, 0 12px 40px rgba(0,0,0,.4));      /* lifts the panel off the page */
+  --_panel-w: var(--qee-panel-w, 384px); --_panel-h: var(--qee-panel-h, 600px);  /* capped to the viewport below */
+  --_face-size: var(--qee-face-size, 52px);                                  /* the face in the panel header */
+  /* corner placement and the look of the launcher */
+  --_launcher-inset-x: var(--qee-launcher-inset-x, 20px); --_launcher-inset-y: var(--qee-launcher-inset-y, 20px);
+  --_launcher-size: var(--qee-launcher-size, 68px);                          /* the same for circle and note */
+  --_launcher-face-size: var(--qee-launcher-face-size, 52px);                /* the same for circle and note */
+  --_launcher-surface: var(--qee-launcher-surface, var(--_surface));
+  --_launcher-shadow: var(--qee-launcher-shadow, 0 6px 20px rgba(0,0,0,.28));
+  --_launcher-tilt: var(--qee-launcher-tilt, -3deg);
+  --_launcher-radius: var(--qee-launcher-radius, 4px);                       /* crisp paper */
+  --_badge-offset: var(--qee-badge-offset, 4px);                             /* of the dot from its corner */
+  font-family: var(--_font); color: var(--_fg);
 }
+/* The face has no defaults of its own here: it wears what the widget around it wears. */
+.qee-face { --qee-accent: var(--_accent); --qee-pupil: var(--_pupil); --qee-bg: var(--_bg); }
 * { box-sizing: border-box; }
 .qee-sr { position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* --- launcher (closed state): Qee's face as a round button, ~56px --- */
 .launcher { position: fixed; z-index: 2147483000;
-  right: calc(var(--qee-launcher-inset-x) + env(safe-area-inset-right, 0px));
-  bottom: calc(var(--qee-launcher-inset-y) + env(safe-area-inset-bottom, 0px));
-  width: var(--qee-launcher-size, 68px); height: var(--qee-launcher-size, 68px);
+  right: calc(var(--_launcher-inset-x) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--_launcher-inset-y) + env(safe-area-inset-bottom, 0px));
+  width: var(--_launcher-size); height: var(--_launcher-size);
   min-width: 48px; min-height: 48px; padding: 5px;
-  border-radius: 999px; border: 1px solid var(--qee-border); background: var(--qee-surface);
-  cursor: pointer; box-shadow: var(--qee-launcher-shadow); display: grid; place-items: center;
+  border-radius: 999px; border: 1px solid var(--_border); background: var(--_surface);
+  cursor: pointer; box-shadow: var(--_launcher-shadow); display: grid; place-items: center;
   touch-action: none; transition: opacity .18s ease; }   /* crossfade with the panel morph */
-.launcher:hover { border-color: var(--qee-accent); }
+.launcher:hover { border-color: var(--_accent); }
 /* ONE face-size for both launcher shapes (a fixed length, capped so it never overflows a shrunk button) */
-.launcher .qee-face { width: min(var(--qee-launcher-face-size, 52px), 86%); height: auto; }
+.launcher .qee-face { width: min(var(--_launcher-face-size), 86%); height: auto; }
 /* Addendum B / Q5.1: the post-it "note" launcher — a crisp tilted rectangle; the face IS the content and
    fills most of it (~82%), so Qee reads clearly at launcher size. */
-.launcher.note { width: var(--qee-launcher-size, 68px); height: var(--qee-launcher-size, 68px); padding: 6px;
-  border-radius: var(--qee-launcher-radius); background: var(--qee-launcher-surface);
-  transform: rotate(var(--qee-launcher-tilt));
-  box-shadow: var(--qee-launcher-shadow, 3px 6px 14px rgba(0,0,0,.22)); }
+.launcher.note { width: var(--_launcher-size); height: var(--_launcher-size); padding: 6px;
+  border-radius: var(--_launcher-radius); background: var(--_launcher-surface);
+  transform: rotate(var(--_launcher-tilt));
+  box-shadow: var(--_launcher-shadow); }
 /* Addendum D1 / Q5: the dog-ear — a folded corner on any of the four corners of the note launcher
    (the "back" of the paper + its little inset shadow), corner-appropriate clip-path per class. */
 .launcher.fold-top-left::after, .launcher.fold-top-right::after,
 .launcher.fold-bottom-left::after, .launcher.fold-bottom-right::after { content: ""; position: absolute;
-  width: 15px; height: 15px; background: var(--qee-bg); box-shadow: -1px -1px 2px rgba(0,0,0,.18) inset; }
+  width: 15px; height: 15px; background: var(--_bg); box-shadow: -1px -1px 2px rgba(0,0,0,.18) inset; }
 .launcher.fold-top-left::after { top: 0; left: 0; clip-path: polygon(0 0, 100% 0, 0 100%);
-  border-top-left-radius: var(--qee-launcher-radius); }
+  border-top-left-radius: var(--_launcher-radius); }
 .launcher.fold-top-right::after { top: 0; right: 0; clip-path: polygon(0 0, 100% 0, 100% 100%);
-  border-top-right-radius: var(--qee-launcher-radius); }
+  border-top-right-radius: var(--_launcher-radius); }
 .launcher.fold-bottom-left::after { bottom: 0; left: 0; clip-path: polygon(0 0, 0 100%, 100% 100%);
-  border-bottom-left-radius: var(--qee-launcher-radius); }
+  border-bottom-left-radius: var(--_launcher-radius); }
 .launcher.fold-bottom-right::after { bottom: 0; right: 0; clip-path: polygon(100% 0, 0 100%, 100% 100%);
-  border-bottom-right-radius: var(--qee-launcher-radius); }
+  border-bottom-right-radius: var(--_launcher-radius); }
 /* Addendum D2: while dragging, the launcher lifts off the page (transform set inline, transform-only). */
 .launcher.dragging { box-shadow: 0 14px 34px rgba(0,0,0,.4); cursor: grabbing; }
 /* left-side placement (Addendum C1) — mirror the corner insets */
 .launcher.side-left, .panel.side-left { right: auto;
-  left: calc(var(--qee-launcher-inset-x) + env(safe-area-inset-left, 0px)); }
+  left: calc(var(--_launcher-inset-x) + env(safe-area-inset-left, 0px)); }
 /* the announce dot — placed in one of four corners (badge-corner) at a stepless offset (token) */
 .badge { position: absolute; width: 12px; height: 12px; border-radius: 999px;
-  background: var(--qee-accent); border: 2px solid var(--qee-surface); }
-.badge.bc-top-left { top: var(--qee-badge-offset); left: var(--qee-badge-offset); }
-.badge.bc-top-right { top: var(--qee-badge-offset); right: var(--qee-badge-offset); }
-.badge.bc-bottom-left { bottom: var(--qee-badge-offset); left: var(--qee-badge-offset); }
-.badge.bc-bottom-right { bottom: var(--qee-badge-offset); right: var(--qee-badge-offset); }
+  background: var(--_accent); border: 2px solid var(--_surface); }
+.badge.bc-top-left { top: var(--_badge-offset); left: var(--_badge-offset); }
+.badge.bc-top-right { top: var(--_badge-offset); right: var(--_badge-offset); }
+.badge.bc-bottom-left { bottom: var(--_badge-offset); left: var(--_badge-offset); }
+.badge.bc-bottom-right { bottom: var(--_badge-offset); right: var(--_badge-offset); }
 .badge[hidden] { display: none; }
 
 /* --- panel (open state): bottom-right card; mobile = full-width bottom-sheet --- */
 .panel { position: fixed; z-index: 2147483000; display: flex; flex-direction: column;
-  right: calc(var(--qee-launcher-inset-x) + env(safe-area-inset-right, 0px));
-  bottom: calc(var(--qee-launcher-inset-y) + env(safe-area-inset-bottom, 0px));
-  width: min(var(--qee-panel-w, 384px), calc(100vw - 32px));
+  right: calc(var(--_launcher-inset-x) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--_launcher-inset-y) + env(safe-area-inset-bottom, 0px));
+  width: min(var(--_panel-w), calc(100vw - 32px));
   /* height is always capped to the visible viewport so a fixed px (host or studio slider) never overflows a
      short screen; dvh follows mobile browser-UI/keyboard changes, with a vh fallback (Q5.5, researched). */
-  max-height: min(var(--qee-panel-h, 600px), calc(100vh - 40px));
-  max-height: min(var(--qee-panel-h, 600px), calc(100dvh - 40px));
-  background: var(--qee-bg); border: 1px solid var(--qee-border);
-  border-radius: var(--qee-radius); box-shadow: var(--qee-panel-shadow); overflow: hidden;
+  max-height: min(var(--_panel-h), calc(100vh - 40px));
+  max-height: min(var(--_panel-h), calc(100dvh - 40px));
+  background: var(--_bg); border: 1px solid var(--_border);
+  border-radius: var(--_radius); box-shadow: var(--_panel-shadow); overflow: hidden;
   /* No-flicker: the panel rests on its OWN compositing layer (translateZ) so a child's hover repaint
      never re-rasters the rounded clip + shadow. The morph transition is applied ONLY while `.animating`
      (open/close) — no permanent transition to churn. The morph FLIP transform is set inline (see JS),
@@ -101,96 +106,96 @@
 .panel.side-left { transform-origin: bottom left; }
 .panel.animating { transition: transform .22s cubic-bezier(.2,.8,.2,1), opacity .16s ease; }
 .panel[hidden] { display: none; }
-.phead { position: relative; display: flex; align-items: center; gap: var(--qee-space-2);
-  padding: var(--qee-space-2) 16px; }
+.phead { position: relative; display: flex; align-items: center; gap: var(--_space-2);
+  padding: var(--_space-2) 16px; }
 /* dashed hairline with side margin (the "note" divider, not a full-width form rule) */
 .phead::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 0;
-  border-bottom: var(--qee-divider); }
-.phead .qee-face { width: var(--qee-face-size); height: auto; max-height: 46px; flex: 0 0 auto; }
+  border-bottom: var(--_divider); }
+.phead .qee-face { width: var(--_face-size); height: auto; max-height: 46px; flex: 0 0 auto; }
 .htext { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
 .wordmark { font-size: 14px; font-weight: 600; letter-spacing: .3px; }
-.subline { color: var(--qee-dim); font-size: 11px; line-height: 1.3; }
-.close { margin-left: auto; background: none; border: 0; color: var(--qee-dim); cursor: pointer;
-  font-size: 20px; line-height: 1; width: 32px; height: 32px; border-radius: var(--qee-radius); flex: 0 0 auto; }
-.close:hover { color: var(--qee-fg); background: var(--qee-surface); }
+.subline { color: var(--_dim); font-size: 11px; line-height: 1.3; }
+.close { margin-left: auto; background: none; border: 0; color: var(--_dim); cursor: pointer;
+  font-size: 20px; line-height: 1; width: 32px; height: 32px; border-radius: var(--_radius); flex: 0 0 auto; }
+.close:hover { color: var(--_fg); background: var(--_surface); }
 /* the suggested-question chips live at the TOP of the scrollable message flow, so they scroll away as
    the conversation grows (Q5.4) — no fixed block squishing the reading area */
-.chips { display: flex; flex-wrap: wrap; gap: var(--qee-space-1); margin-bottom: var(--qee-space-1); }
+.chips { display: flex; flex-wrap: wrap; gap: var(--_space-1); margin-bottom: var(--_space-1); }
 .chips:empty { display: none; }
 .chip, .send { font: inherit; cursor: pointer; }
-.chip { background: transparent; color: var(--qee-fg); border: 1px solid var(--qee-border);
-  border-radius: var(--qee-radius); padding: 7px 12px; font-size: 14px; line-height: 1.3; min-height: 36px; }
-.chip:hover { border-color: var(--qee-accent); }
+.chip { background: transparent; color: var(--_fg); border: 1px solid var(--_border);
+  border-radius: var(--_radius); padding: 7px 12px; font-size: 14px; line-height: 1.3; min-height: 36px; }
+.chip:hover { border-color: var(--_accent); }
 .msgs { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
-  padding: var(--qee-space-2) 16px; display: flex; flex-direction: column; gap: var(--qee-space-2);
-  scrollbar-width: thin; scrollbar-color: var(--qee-border) transparent; }
+  padding: var(--_space-2) 16px; display: flex; flex-direction: column; gap: var(--_space-2);
+  scrollbar-width: thin; scrollbar-color: var(--_border) transparent; }
 /* a native-feeling, theme-coloured scrollbar (not the white OS bar) — works in dark + warm */
 .msgs::-webkit-scrollbar { width: 10px; }
-.msgs::-webkit-scrollbar-thumb { background: var(--qee-border); border-radius: 999px;
+.msgs::-webkit-scrollbar-thumb { background: var(--_border); border-radius: 999px;
   border: 3px solid transparent; background-clip: padding-box; }
-.msgs::-webkit-scrollbar-thumb:hover { background: var(--qee-dim); }
+.msgs::-webkit-scrollbar-thumb:hover { background: var(--_dim); }
 .msgs::-webkit-scrollbar-track { background: transparent; }
 .q, .card { overflow-wrap: anywhere; }  /* a long address or compound would be cut off at the edge */
-.q { align-self: flex-end; background: var(--qee-surface); color: var(--qee-fg);
-  border-radius: var(--qee-radius); padding: 8px 12px; font-size: 14px; max-width: 85%; }
-.card { background: var(--qee-msg-bg); color: var(--qee-msg-fg); border: 1px solid var(--qee-border);
-  border-radius: var(--qee-radius); padding: var(--qee-space-2) 14px; max-width: 95%; }
+.q { align-self: flex-end; background: var(--_surface); color: var(--_fg);
+  border-radius: var(--_radius); padding: 8px 12px; font-size: 14px; max-width: 85%; }
+.card { background: var(--_msg-bg); color: var(--_msg-fg); border: 1px solid var(--_border);
+  border-radius: var(--_radius); padding: var(--_space-2) 14px; max-width: 95%; }
 .badge-v { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; padding: 2px 8px;
-  border-radius: var(--qee-radius); border: 1px solid var(--qee-border); color: var(--qee-dim); }
+  border-radius: var(--_radius); border: 1px solid var(--_border); color: var(--_dim); }
 /* the cache tag (Q24): a cached answer says so — same instant answer, now with a reason + a wink */
-.cache { font-size: 11px; color: var(--qee-dim); margin-left: 8px; }
-.understood { margin: 8px 0 0; color: var(--qee-dim); font-size: 12px; font-style: italic; }
+.cache { font-size: 11px; color: var(--_dim); margin-left: 8px; }
+.understood { margin: 8px 0 0; color: var(--_dim); font-size: 12px; font-style: italic; }
 .answer { margin: 8px 0 0; white-space: pre-wrap; line-height: 1.5; font-size: 14px; }
-.meta { margin-top: 10px; color: var(--qee-dim); font-size: 12px;
-  border-top: var(--qee-divider); padding-top: 8px; }
-.meta a, .src { color: var(--qee-accent); }
+.meta { margin-top: 10px; color: var(--_dim); font-size: 12px;
+  border-top: var(--_divider); padding-top: 8px; }
+.meta a, .src { color: var(--_accent); }
 a.src { cursor: pointer; }
-.mailto { color: var(--qee-accent); text-decoration: none; display: inline-block; padding: 5px 0; }
+.mailto { color: var(--_accent); text-decoration: none; display: inline-block; padding: 5px 0; }
 /* feedback (Q16): a discreet stroke-glyph row — a letter to the owner, not a score */
 .fb { margin-top: 4px; display: flex; align-items: center; gap: 2px; }
 .fb-b { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0;
-  background: none; border: 0; cursor: pointer; color: var(--qee-dim); border-radius: 4px; }
-.fb-b:not([aria-disabled]):hover { color: var(--qee-accent); }
+  background: none; border: 0; cursor: pointer; color: var(--_dim); border-radius: 4px; }
+.fb-b:not([aria-disabled]):hover { color: var(--_accent); }
 .fb-b[aria-disabled] { opacity: .4; cursor: default; }
 /* a stroke chevron drawn with two borders (no SVG, no emoji): up = helpful, down = not helpful */
 .fb-i { display: inline-block; width: 7px; height: 7px; border-right: 2px solid currentColor;
   border-bottom: 2px solid currentColor; }
 .fb-i.up { transform: rotate(-135deg); margin-top: 3px; }
 .fb-i.down { transform: rotate(45deg); margin-bottom: 3px; }
-.fb-q { color: var(--qee-dim); font-size: 12px; margin-right: 6px; }
-.fb-msg { color: var(--qee-dim); font-size: 12px; margin-left: 6px; }
-form { position: relative; display: flex; gap: var(--qee-space-1); padding: var(--qee-space-2) 16px;
-  padding-bottom: calc(var(--qee-space-2) + env(safe-area-inset-bottom, 0px)); }
+.fb-q { color: var(--_dim); font-size: 12px; margin-right: 6px; }
+.fb-msg { color: var(--_dim); font-size: 12px; margin-left: 6px; }
+form { position: relative; display: flex; gap: var(--_space-1); padding: var(--_space-2) 16px;
+  padding-bottom: calc(var(--_space-2) + env(safe-area-inset-bottom, 0px)); }
 form::before { content: ""; position: absolute; left: 16px; right: 16px; top: 0;
-  border-top: var(--qee-divider); }
+  border-top: var(--_divider); }
 form[hidden] { display: none; }
 /* the input text matches the message text (14px) for a consistent scale — not larger than the chat */
-input[type=text] { flex: 1; min-width: 0; background: var(--qee-surface); color: var(--qee-fg);
-  border: 1px solid var(--qee-border); border-radius: var(--qee-radius);
+input[type=text] { flex: 1; min-width: 0; background: var(--_surface); color: var(--_fg);
+  border: 1px solid var(--_border); border-radius: var(--_radius);
   padding: 9px 12px; font: inherit; font-size: 14px; min-height: 40px; }
-::placeholder { color: var(--qee-dim); opacity: 1; }
+::placeholder { color: var(--_dim); opacity: 1; }
 /* compact square send: the accent belongs to Qee + source links, not this button's whole surface */
 .send { flex: 0 0 auto; width: 40px; height: 40px; display: grid; place-items: center;
-  background: var(--qee-surface); color: var(--qee-accent); border: 1px solid var(--qee-border);
-  border-radius: var(--qee-radius); font-size: 16px; line-height: 1; }
-.send:hover { border-color: var(--qee-accent); }
-.privacy { margin: 0; padding: 0 16px var(--qee-space-2); color: var(--qee-dim); font-size: 11px; }
+  background: var(--_surface); color: var(--_accent); border: 1px solid var(--_border);
+  border-radius: var(--_radius); font-size: 16px; line-height: 1; }
+.send:hover { border-color: var(--_accent); }
+.privacy { margin: 0; padding: 0 16px var(--_space-2); color: var(--_dim); font-size: 11px; }
 .privacy[hidden] { display: none; }
 /* EU AI Act Art. 50 first-contact disclosure — first thing in the thread, once per browsing
    session (sessionStorage "qee-ai-noticed", marked seen when the panel first opens). */
-.ai-note { margin: 0 0 var(--qee-space-2); color: var(--qee-dim); font-size: 11px; }
+.ai-note { margin: 0 0 var(--_space-2); color: var(--_dim); font-size: 11px; }
 .ai-note[hidden] { display: none; }
-:focus-visible { outline: 2px solid var(--qee-accent); outline-offset: 2px; }
-input[type=text]:focus-visible { outline: 2px solid transparent; border-color: var(--qee-accent); }  /* drawn in forced colors */
+:focus-visible { outline: 2px solid var(--_accent); outline-offset: 2px; }
+input[type=text]:focus-visible { outline: 2px solid transparent; border-color: var(--_accent); }  /* drawn in forced colors */
 .thinking::after { content: "▍"; animation: qee-cursor 1s steps(2) infinite; }
 @keyframes qee-cursor { 50% { opacity: 0; } }
-pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; overflow-x: auto; }
+pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 8px; overflow-x: auto; }
 @media (max-width: 480px) {
   /* full-width bottom-sheet; height bound to the visible viewport so the keyboard can't hide the input.
      A bottom-sheet is edge-to-edge regardless of side — the .panel.side-left selector here matches the
      left-placement rule's specificity so the sheet never inherits a left inset (was offsetting it right). */
   .panel, .panel.side-left { right: 0; left: 0; bottom: 0; width: 100vw; max-width: 100vw;
-    max-height: min(88dvh, var(--qee-vvh, 88dvh)); border-radius: var(--qee-radius) var(--qee-radius) 0 0;
+    max-height: min(88dvh, var(--qee-vvh, 88dvh)); border-radius: var(--_radius) var(--_radius) 0 0;
     transform-origin: bottom center; }
 }
 @media (pointer: coarse) {  /* room for a finger; into smaller text than 16px iOS zooms the page */

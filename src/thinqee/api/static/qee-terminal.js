@@ -6,95 +6,100 @@
 
   const CSS = `
 :host {
-  /* --- the Token API (Q4.0): set any of these on the host/an ancestor to theme Qee + the chrome --- */
-  --qee-accent: #e8873c; --qee-fg: #d7e0ea; --qee-dim: #7d8b9c;
-  --qee-bg: #0b0f14; --qee-surface: #121821; --qee-border: #223042;
-  --qee-pupil: #0b0f14;
-  --qee-radius: 12px;                    /* the panel radius; command elements stay squarer (terminal look) */
-  --qee-space-1: 8px; --qee-space-2: 14px; --qee-space-3: 20px;
+  /* The token API. The widget reads --qee-* and never sets it here: what :host declares wins over what it
+     inherits, and a site that themes itself on :root would not reach the widget. So everything below reads
+     --_*, which is the site's token or the default. The two font stacks are the exception: a site's
+     --qee-font can point to one of them. */
   --qee-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --qee-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --qee-font: var(--qee-font-mono);
-  --qee-msg-bg: var(--qee-surface); --qee-msg-fg: var(--qee-fg);
-  --qee-face-size: 56px;                 /* the header face — bump it up on the host to enlarge Qee */
-  display: block; color: var(--qee-fg); font-family: var(--qee-font);
-  background: var(--qee-bg); border: 1px solid var(--qee-border);
-  border-radius: var(--qee-radius); overflow: hidden;
+  --_accent: var(--qee-accent, var(--_face-accent)); --_pupil: var(--qee-pupil, var(--_face-pupil));
+  --_fg: var(--qee-fg, #d7e0ea); --_dim: var(--qee-dim, #7d8b9c);
+  --_bg: var(--qee-bg, #0b0f14); --_surface: var(--qee-surface, #121821); --_border: var(--qee-border, #223042);
+  --_msg-bg: var(--qee-msg-bg, var(--_surface)); --_msg-fg: var(--qee-msg-fg, var(--_fg));
+  --_font: var(--qee-font, var(--qee-font-mono));
+  --_radius: var(--qee-radius, 12px);        /* of the panel; command elements stay squarer (terminal look) */
+  --_space-1: var(--qee-space-1, 8px); --_space-2: var(--qee-space-2, 14px); --_space-3: var(--qee-space-3, 20px);
+  --_face-size: var(--qee-face-size, 56px);  /* the face in the header */
+  display: block; color: var(--_fg); font-family: var(--_font);
+  background: var(--_bg); border: 1px solid var(--_border);
+  border-radius: var(--_radius); overflow: hidden;
 }
+/* The face has no defaults of its own here: it wears what the widget around it wears. */
+.qee-face { --qee-accent: var(--_accent); --qee-pupil: var(--_pupil); --qee-bg: var(--_bg); }
 * { box-sizing: border-box; }
 .qee-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .wrap { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; }
 /* the terminal title bar: face · name · tagline, with three small square window marks */
-.bar { display: flex; align-items: center; gap: var(--qee-space-2);
-  padding: 12px var(--qee-space-3); border-bottom: 1px solid var(--qee-border); }
-.bar .qee-face { width: var(--qee-face-size); height: auto; max-height: 46px; flex: 0 0 auto; }
+.bar { display: flex; align-items: center; gap: var(--_space-2);
+  padding: 12px var(--_space-3); border-bottom: 1px solid var(--_border); }
+.bar .qee-face { width: var(--_face-size); height: auto; max-height: 46px; flex: 0 0 auto; }
 .htext { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
 h1 { font-size: 14px; margin: 0; font-weight: 600; letter-spacing: .3px; }
-.sub { color: var(--qee-dim); font-size: 11px; }
+.sub { color: var(--_dim); font-size: 11px; }
 .dots { display: flex; gap: 5px; flex: 0 0 auto; }
-.dots i { width: 8px; height: 8px; background: var(--qee-border); display: block; }
-.body { display: flex; flex-direction: column; gap: var(--qee-space-2); padding: var(--qee-space-3); }
-.chips { display: flex; flex-wrap: wrap; gap: var(--qee-space-1); }
+.dots i { width: 8px; height: 8px; background: var(--_border); display: block; }
+.body { display: flex; flex-direction: column; gap: var(--_space-2); padding: var(--_space-3); }
+.chips { display: flex; flex-wrap: wrap; gap: var(--_space-1); }
 .chip, .send { font: inherit; cursor: pointer; }
 /* chips read as suggested commands: a leading caret, squared, never pills */
-.chip { background: transparent; color: var(--qee-fg); border: 1px solid var(--qee-border);
+.chip { background: transparent; color: var(--_fg); border: 1px solid var(--_border);
   border-radius: 6px; padding: 8px 12px 8px 10px; font-size: 13px; line-height: 1.2; min-height: 38px; }
-.chip::before { content: "> "; color: var(--qee-accent); }
-.chip:hover { border-color: var(--qee-accent); }
-form { display: flex; gap: var(--qee-space-1); }
+.chip::before { content: "> "; color: var(--_accent); }
+.chip:hover { border-color: var(--_accent); }
+form { display: flex; gap: var(--_space-1); }
 form[hidden] { display: none; }
 /* the prompt line: a real command line with a caret; the input is borderless inside it */
 .prompt { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px;
-  background: var(--qee-bg); border: 1px solid var(--qee-border); border-radius: 6px; padding: 0 12px; }
-.prompt::before { content: ">"; color: var(--qee-accent); font-weight: 700; flex: 0 0 auto; }
-.prompt:focus-within { border-color: var(--qee-accent); outline: 2px solid transparent; }  /* drawn in forced colors */
-input[type=text] { flex: 1; min-width: 0; background: transparent; color: var(--qee-fg);
+  background: var(--_bg); border: 1px solid var(--_border); border-radius: 6px; padding: 0 12px; }
+.prompt::before { content: ">"; color: var(--_accent); font-weight: 700; flex: 0 0 auto; }
+.prompt:focus-within { border-color: var(--_accent); outline: 2px solid transparent; }  /* drawn in forced colors */
+input[type=text] { flex: 1; min-width: 0; background: transparent; color: var(--_fg);
   border: 0; padding: 12px 0; font: inherit; font-size: 15px; }
 input[type=text]:focus-visible { outline: none; }
-::placeholder { color: var(--qee-dim); opacity: 1; }
+::placeholder { color: var(--_dim); opacity: 1; }
 /* the send is a compact enter key — the accent stays on Qee + links, not a big filled block */
 .send { flex: 0 0 auto; width: 46px; display: grid; place-items: center;
-  background: var(--qee-surface); color: var(--qee-accent); border: 1px solid var(--qee-border);
+  background: var(--_surface); color: var(--_accent); border: 1px solid var(--_border);
   border-radius: 6px; font-size: 17px; }
-.send:hover { border-color: var(--qee-accent); }
-:focus-visible { outline: 2px solid var(--qee-accent); outline-offset: 2px; }
+.send:hover { border-color: var(--_accent); }
+:focus-visible { outline: 2px solid var(--_accent); outline-offset: 2px; }
 /* the question, echoed like a command that has just been run */
-.asked { color: var(--qee-dim); font-size: 13px; margin-bottom: var(--qee-space-1); overflow-wrap: anywhere; }
-.asked::before { content: "> "; color: var(--qee-accent); }
+.asked { color: var(--_dim); font-size: 13px; margin-bottom: var(--_space-1); overflow-wrap: anywhere; }
+.asked::before { content: "> "; color: var(--_accent); }
 /* the answer is an output block on an accent rail; the verdict is a mono [tag] */
-.card { background: var(--qee-msg-bg); color: var(--qee-msg-fg); border: 1px solid var(--qee-border);
-  border-left: 2px solid var(--qee-accent); border-radius: 6px; padding: var(--qee-space-2) 16px;
+.card { background: var(--_msg-bg); color: var(--_msg-fg); border: 1px solid var(--_border);
+  border-left: 2px solid var(--_accent); border-radius: 6px; padding: var(--_space-2) 16px;
   overflow-wrap: anywhere; }  /* a long address or compound would be cut off at the edge */
-.badge { font-family: var(--qee-font-mono); font-size: 11px; letter-spacing: .3px; color: var(--qee-dim); }
+.badge { font-family: var(--qee-font-mono); font-size: 11px; letter-spacing: .3px; color: var(--_dim); }
 /* the cache tag (Q24): a cached answer says so — same instant answer, now with a reason + a wink */
-.cache { font-family: var(--qee-font-mono); font-size: 11px; color: var(--qee-dim); margin-left: 8px; }
+.cache { font-family: var(--qee-font-mono); font-size: 11px; color: var(--_dim); margin-left: 8px; }
 .answer { margin: 8px 0 0; white-space: pre-wrap; line-height: 1.5; font-size: 15px; }
-.meta { margin-top: 12px; color: var(--qee-dim); font-size: 12px;
-  border-top: 1px dashed var(--qee-border); padding-top: 10px; }
-.meta a, .src { color: var(--qee-accent); } a.src { cursor: pointer; }
-.mailto { color: var(--qee-accent); text-decoration: none; display: inline-block; padding: 5px 0; }
-.privacy { color: var(--qee-dim); font-size: 11px; margin: 0; }
+.meta { margin-top: 12px; color: var(--_dim); font-size: 12px;
+  border-top: 1px dashed var(--_border); padding-top: 10px; }
+.meta a, .src { color: var(--_accent); } a.src { cursor: pointer; }
+.mailto { color: var(--_accent); text-decoration: none; display: inline-block; padding: 5px 0; }
+.privacy { color: var(--_dim); font-size: 11px; margin: 0; }
 .privacy[hidden] { display: none; }
 /* EU AI Act Art. 50 first-contact disclosure — shown before the first interaction, once per
    browsing session (sessionStorage "qee-ai-noticed"). Same muted chrome as .privacy. */
-.ai-note { color: var(--qee-dim); font-size: 11px; margin: 0 0 6px; }
+.ai-note { color: var(--_dim); font-size: 11px; margin: 0 0 6px; }
 .ai-note[hidden] { display: none; }
 .thinking::after { content: "▍"; animation: qee-cursor 1s steps(2) infinite; }
 @keyframes qee-cursor { 50% { opacity: 0; } }
 /* feedback (Q16): a discreet stroke-glyph row — a letter to the owner, not a score */
 .fb { margin-top: 4px; display: flex; align-items: center; gap: 2px; }
 .fb-b { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0;
-  background: none; border: 0; cursor: pointer; color: var(--qee-dim); border-radius: 4px; }
-.fb-b:not([aria-disabled]):hover { color: var(--qee-accent); }
+  background: none; border: 0; cursor: pointer; color: var(--_dim); border-radius: 4px; }
+.fb-b:not([aria-disabled]):hover { color: var(--_accent); }
 .fb-b[aria-disabled] { opacity: .4; cursor: default; }
 /* a stroke chevron drawn with two borders (no SVG, no emoji): up = helpful, down = not helpful */
 .fb-i { display: inline-block; width: 7px; height: 7px; border-right: 2px solid currentColor;
   border-bottom: 2px solid currentColor; }
 .fb-i.up { transform: rotate(-135deg); margin-top: 3px; }
 .fb-i.down { transform: rotate(45deg); margin-bottom: 3px; }
-.fb-q { color: var(--qee-dim); font-size: 12px; margin-right: 6px; }
-.fb-msg { color: var(--qee-dim); font-size: 12px; margin-left: 6px; }
-pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 6px; overflow-x: auto; }
+.fb-q { color: var(--_dim); font-size: 12px; margin-right: 6px; }
+.fb-msg { color: var(--_dim); font-size: 12px; margin-left: 6px; }
+pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 6px; overflow-x: auto; }
 @media (pointer: coarse) {  /* room for a finger; into smaller text than 16px iOS zooms the page */
   .chip, .send, input[type=text] { min-height: 44px; }
   input[type=text] { font-size: 16px; }

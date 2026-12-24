@@ -54,24 +54,24 @@ that page. Never frame the instance itself: its `/` is the owner's sign-in, not 
 
 ## The token API
 
-Set any of these on `<qee-terminal>` (or an ancestor). Unset tokens fall back to the `terminal` defaults,
-so the widget always renders.
+Set any of these on `<qee-terminal>`, or on an element around it such as `:root` for the whole site. Unset
+tokens fall back to the `terminal` defaults, so the widget always renders.
 
 | Token | What it controls | `terminal` default |
 |---|---|---|
-| `--qee-accent` | Qee's face, the send button, focus rings, active chips | `#e8873c` |
+| `--qee-accent` | the face, the send button, focus rings, active chips | the accent of your `faces.json`, for Qee `#e8873c` |
 | `--qee-fg` | primary text | `#d7e0ea` |
 | `--qee-dim` | secondary text, source line | `#7d8b9c` |
 | `--qee-bg` | widget background, Qee's cursor slit | `#0b0f14` |
 | `--qee-surface` | chips, input, answer card | `#121821` |
 | `--qee-border` | borders and dividers | `#223042` |
-| `--qee-pupil` | the block-cursor pupil | `#0b0f14` |
+| `--qee-pupil` | the block-cursor pupil | the pupil of your `faces.json`, for Qee `#0b0f14` |
 | `--qee-msg-bg` / `--qee-msg-fg` | answer-card surface / text | `--qee-surface` / `--qee-fg` |
 | `--qee-radius` | panel/card radius (the terminal keeps its command elements squarer for a console look) | `12px` / `10px` (chat) |
 | `--qee-face-size` | the size of Qee's face in the header (both skins) — bump it to make Qee bigger | `56px` / `52px` (chat) |
 | `--qee-launcher-face-size` | the size of Qee's face inside the corner-chat launcher (circle and `note`) | `52px` |
 | `--qee-space-1/2/3` | spacing scale | `8/14/20px` |
-| `--qee-font-mono` / `--qee-font-sans` | the two font stacks | mono / system sans |
+| `--qee-font-mono` / `--qee-font-sans` | the two font stacks; these two only on the widget itself | mono / system sans |
 | `--qee-font` | which stack the chrome uses | `var(--qee-font-mono)` |
 | `--qee-divider` | the dashed hairline between header / messages / input (corner chat) | `1px dashed var(--qee-border)` |
 | `--qee-panel-shadow` | the corner chat's drop shadow (soften + offset it for paper) | `0 12px 40px …` |

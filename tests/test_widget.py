@@ -273,7 +273,7 @@ def test_chat_note_launcher_and_side_are_token_driven() -> None:
     assert "--qee-launcher-tilt" in CHAT and "--qee-launcher-surface" in CHAT
     assert ".launcher.note" in CHAT and ".side-left" in CHAT
     # the note surface defaults to the neutral --qee-surface token, not a baked colour
-    assert "--qee-launcher-surface: var(--qee-surface)" in CHAT
+    assert "var(--qee-launcher-surface, var(--_surface))" in CHAT
 
 
 def test_chat_morph_is_a_lightweight_fade_rise() -> None:
@@ -301,10 +301,10 @@ def test_chat_is_paper_not_form() -> None:
     for sel in (".chip {", ".badge-v {"):
         rule = _re.search(_re.escape(sel) + r"[^}]*}", CHAT)
         assert rule and "999px" not in rule.group(0), f"{sel} still uses a 999px pill"
-        assert rule and "var(--qee-radius)" in rule.group(0), f"{sel} must inherit --qee-radius"
+        assert rule and "var(--_radius)" in rule.group(0), f"{sel} must inherit --qee-radius"
     # dashed inset dividers + panel-shadow tokens
     assert "--qee-divider" in CHAT and "--qee-panel-shadow" in CHAT
-    assert "box-shadow: var(--qee-panel-shadow)" in CHAT
+    assert "box-shadow: var(--_panel-shadow)" in CHAT
     assert ".phead::after" in CHAT and ".send" in CHAT
     # send is a compact icon button with a label for a11y, not a word label
     assert 'aria-label="send"' in CHAT and "↑" in CHAT
@@ -343,7 +343,7 @@ def test_chat_launcher_paper_tokens_and_fold() -> None:
     for corner in ("top-left", "top-right", "bottom-left", "bottom-right"):
         assert f".launcher.fold-{corner}" in CHAT, corner
     # the face is the content: ONE face-size token drives both launcher shapes (circle + note) identically
-    assert ".launcher .qee-face { width: min(var(--qee-launcher-face-size" in CHAT
+    assert ".launcher .qee-face { width: min(var(--_launcher-face-size" in CHAT
     assert "--qee-launcher-face-size" in CHAT
 
 
@@ -581,15 +581,21 @@ def _contrast(one: str, other: str) -> float:
 
 
 def _themes() -> dict[str, dict[str, str]]:
-    """Every theme somebody may take as it is: the default, the studio's presets, the one in the guide."""
+    """Every theme somebody may take as it is: the default, the studio's presets, the one in the guide, and
+    what a new workspace looks like."""
+    from thinqee.face.neutral import neutral_faces
+    from thinqee.face.schema import load_faces
     from thinqee.face.widget import STUDIO_HTML
 
     studio = STUDIO_HTML.read_text(encoding="utf-8")
     guide = (ROOT / "EMBEDDING.md").read_text(encoding="utf-8")
     colours = re.compile(r"(--qee-\w+)\W{1,4}(#[0-9a-fA-F]{6})\b")
+    face, new = load_faces().tokens.model_dump(), neutral_faces()["tokens"]
     default = dict(colours.findall(TERMINAL[:TERMINAL.index("--qee-radius")]))
+    default |= {"--qee-accent": face["accent"], "--qee-pupil": face["pupil"]}
     presets = studio[studio.index("const PRESETS"):studio.index("const VARIANTS")]
     named = {name: dict(colours.findall(body)) for name, body in re.findall(r"(\w+): \{(.*?)\}", presets, re.S)}
+    named["new workspace"] = {"--qee-accent": new["accent"], "--qee-pupil": new["pupil"]}
     named["guide"] = dict(colours.findall(guide[guide.index("**`warm`**"):guide.index("The accent is deliberately")]))
     return {name: {**default, **own} for name, own in named.items()}
 
@@ -619,7 +625,7 @@ def test_the_studio_hands_out_working_markup() -> None:
 @pytest.mark.parametrize("skin", [TERMINAL, CHAT], ids=["terminal", "chat"])
 def test_the_placeholder_takes_a_colour_of_the_theme(skin) -> None:
     """The browser's own grey is too pale on the dark default."""
-    assert "::placeholder { color: var(--qee-dim); opacity: 1; }" in skin
+    assert "::placeholder { color: var(--_dim); opacity: 1; }" in skin
 
 
 @pytest.mark.parametrize("skin", [TERMINAL, CHAT], ids=["terminal", "chat"])
@@ -726,3 +732,35 @@ def test_every_verdict_the_api_can_send_has_a_face() -> None:
     start = CORE.index("STATE_FOR_VERDICT = {")
     mapped = set(re.findall(r"(\w+):", CORE[start:CORE.index("}", start)]))
     assert {*Verdict.ALL, "budget", *_STATUS_FOR_VERDICT} <= mapped
+
+
+# An embedder's `--qee-font: var(--qee-font-sans)` needs them on the element, so the widget declares them.
+FONT_STACKS = {"--qee-font-mono", "--qee-font-sans"}
+
+
+@pytest.mark.parametrize("skin", [TERMINAL, CHAT], ids=["terminal", "chat"])
+def test_a_token_can_be_set_on_the_whole_site(skin) -> None:
+    """`:root{--qee-accent:…}` never reached the widget: what `:host` declares wins over what it inherits."""
+    host = re.search(r":host \{(.*?)\n\}", skin, re.S)
+    assert host and set(re.findall(r"(--qee-[a-z0-9-]+)\s*:", host.group(1))) == FONT_STACKS
+    rules = skin[host.end():skin.index("`;", host.end())]  # these know the token or its default by now
+    assert set(re.findall(r"var\((--qee-[a-z0-9-]+)", rules)) <= FONT_STACKS | {"--qee-vvh"}  # the widget's own
+
+
+def test_every_documented_token_is_read() -> None:
+    guide = (ROOT / "EMBEDDING.md").read_text(encoding="utf-8")
+    documented = {token for row in re.findall(r"^\| (`--qee-.*?) \|", guide, re.M)
+                  for token in re.findall(r"--qee-[a-z0-9-]*[a-z0-9]", row.replace("/2/3", ""))}
+    assert len(documented) > 15
+    assert [token for token in sorted(documented) if f"var({token}," not in TERMINAL + CHAT] == sorted(FONT_STACKS)
+
+
+def test_the_widget_takes_the_colours_of_its_face() -> None:
+    """The neutral face is grey, "never Qee's orange". On a page the whole widget was orange."""
+    from thinqee.face.neutral import neutral_faces
+    from thinqee.face.schema import Faces
+    from thinqee.face.widget import build_bundle
+
+    neutral = Faces.model_validate(neutral_faces())
+    bundle = build_bundle(neutral)
+    assert neutral.tokens.accent in bundle and "#e8873c" not in bundle
