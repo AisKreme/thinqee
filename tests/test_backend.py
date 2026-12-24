@@ -126,6 +126,32 @@ def test_single_ai_api_key_stands_in_for_provider(monkeypatch) -> None:
     assert model.__class__.__name__ == "MistralModel"
 
 
+def test_building_a_model_never_exports_the_key(monkeypatch) -> None:
+    """The key goes to the provider object, not into the environment: every child process would
+    inherit an exported copy, and it used to leak from one test into the next."""
+    import os
+
+    monkeypatch.setenv("AI_MODEL", "mistral:mistral-small-latest")
+    monkeypatch.setenv("AI_API_KEY", "generic-key")
+    before = dict(os.environ)
+    build_model(get_settings())
+    assert dict(os.environ) == before
+
+
+def test_a_provider_specific_key_still_wins(monkeypatch) -> None:
+    """Someone who sets both keeps the more specific one, as before."""
+    monkeypatch.setenv("AI_MODEL", "mistral:mistral-small-latest")
+    monkeypatch.setenv("AI_API_KEY", "generic-key")
+    monkeypatch.setenv("MISTRAL_API_KEY", "specific-key")
+    model = build_model(get_settings())
+    assert _key_of(model) == "specific-key"
+
+
+def _key_of(model) -> str:
+    """The credential the client will really send — asked of the client, not of our own code."""
+    return model.client.sdk_configuration.security.api_key
+
+
 def test_custom_endpoint_needs_no_key(monkeypatch) -> None:
     monkeypatch.setenv("AI_BASE_URL", "http://localhost:11434/v1")
     monkeypatch.setenv("AI_MODEL", "mistral-small")

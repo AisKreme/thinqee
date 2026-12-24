@@ -215,6 +215,9 @@ def test_serve_access_log_opt_in(monkeypatch) -> None:
 # --- Q6.6 CLI hardening (one test per acceptance point) ----------------------------------------
 
 ENV = {"PERSONA_NAME": "Qee"}
+# A configured backend. The checks that expect "ready" bring their own key; they used to pass only
+# because another test had leaked one into the environment.
+READY = {**ENV, "AI_API_KEY": "dummy"}
 
 
 def test_ask_is_variadic_no_quotes_needed(monkeypatch) -> None:
@@ -352,7 +355,7 @@ def test_verbose_footer_shows_model_language_latency(faked, monkeypatch) -> None
 # --- Q6.8 thinqee doctor -----------------------------------------------------------------------
 
 def test_doctor_healthy_kb_is_green_exit_0() -> None:
-    r = runner.invoke(app, ["doctor", "--kb", "examples/qee"], env=ENV)
+    r = runner.invoke(app, ["doctor", "--kb", "examples/qee"], env=READY)
     assert r.exit_code == 0, r.output
     assert "knowledge base" in r.output and "✓ ready" in r.output
 
@@ -442,7 +445,7 @@ def test_doctor_without_env_lists_three_next_steps(monkeypatch, tmp_path) -> Non
 
 def test_doctor_reports_the_copyright_lint() -> None:
     """The checks that used to gate `build` did not vanish with it — doctor owns them now."""
-    r = runner.invoke(app, ["doctor", "--kb", "examples/qee"], env=ENV)
+    r = runner.invoke(app, ["doctor", "--kb", "examples/qee"], env=READY)
     assert r.exit_code == 0, r.output
     assert "copyright lint" in r.output
 

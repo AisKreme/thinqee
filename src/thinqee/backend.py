@@ -41,14 +41,20 @@ def build_model(settings: Settings) -> "Model":
             provider=OpenAIProvider(base_url=base_url, api_key=settings.api_key or "no-key"),
         )
 
-    # Hosted mode: let a single AI_API_KEY stand in for a known provider's standard var.
+    # Hosted mode: let a single AI_API_KEY stand in for a known provider's standard var. The key goes
+    # to the provider object, never into os.environ — every child process would inherit it there.
     prefix = settings.provider_prefix
-    if settings.api_key and prefix in PROVIDER_ENV:
-        os.environ.setdefault(PROVIDER_ENV[prefix], settings.api_key)
 
     from pydantic_ai.models import infer_model
 
     try:
+        if settings.api_key and prefix in PROVIDER_ENV and not os.environ.get(PROVIDER_ENV[prefix]):
+            from pydantic_ai.providers import infer_provider_class
+
+            return infer_model(
+                settings.model,
+                lambda name: infer_provider_class(name)(api_key=settings.api_key),
+            )
         return infer_model(settings.model)
     except ImportError as exc:
         # A provider whose optional dependency isn't installed.
