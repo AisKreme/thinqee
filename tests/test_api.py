@@ -247,3 +247,60 @@ def test_feedback_stores_no_identity(monkeypatch, tmp_path, answer):
     row = [r for r in _queue(tmp_path).pending() if r["verdict"] == "answered_unhelpful"][0]
     assert row.get("contact_email") is None                                   # no opt-in address
     assert not any(k in row for k in ("ip", "user_agent", "ua", "fingerprint"))
+
+
+# --- whose rate limit a request counts against ------------------------------------------------
+
+def _asks(client, *forwarded_for: str) -> int:
+    headers = [("x-forwarded-for", value) for value in forwarded_for]
+    return client.post("/api/ask", json={"question": "how do retros work?"}, headers=headers).status_code
+
+
+def test_a_forged_forwarded_for_does_not_buy_a_fresh_rate_limit(monkeypatch, tmp_path, answer) -> None:
+    """A proxy appends the address it saw. Whatever stands before that came from the client."""
+    c = _client(monkeypatch, tmp_path, CountingAsk(answer), THINQEE_TRUST_PROXY=1,
+                THINQEE_RATE_PER_MIN=0, THINQEE_RATE_BURST=1)
+    assert _asks(c, "203.0.113.7") == 200
+    assert _asks(c, "1.2.3.4, 203.0.113.7") == 429      # the proxy appended to a forged header …
+    assert _asks(c, "5.6.7.8", "203.0.113.7") == 429    # … or added a second one
+    assert _asks(c, "203.0.113.8") == 200               # somebody else
+
+
+def test_the_number_of_trusted_proxies_is_configurable(monkeypatch, tmp_path, answer) -> None:
+    c = _client(monkeypatch, tmp_path, CountingAsk(answer), THINQEE_TRUST_PROXY=2,
+                THINQEE_RATE_PER_MIN=0, THINQEE_RATE_BURST=1)
+    assert _asks(c, "203.0.113.7, 198.51.100.1") == 200
+    assert _asks(c, "203.0.113.8, 198.51.100.1") == 200  # another visitor through the same CDN
+    assert _asks(c, "9.9.9.9, 203.0.113.7, 198.51.100.1") == 429
+
+
+def test_one_ipv6_connection_is_one_caller(monkeypatch, tmp_path, answer) -> None:
+    c = _client(monkeypatch, tmp_path, CountingAsk(answer), THINQEE_TRUST_PROXY=1,
+                THINQEE_RATE_PER_MIN=0, THINQEE_RATE_BURST=1)
+    assert _asks(c, "2001:db8:1:2::1") == 200
+    assert _asks(c, "2001:db8:1:2:ffff::9") == 429  # the same /64, another of its many addresses
+    assert _asks(c, "2001:db8:1:3::1") == 200
+
+
+def test_without_a_trusted_proxy_the_header_is_ignored(monkeypatch, tmp_path, answer) -> None:
+    c = _client(monkeypatch, tmp_path, CountingAsk(answer),
+                THINQEE_RATE_PER_MIN=0, THINQEE_RATE_BURST=1)
+    assert [_asks(c, "203.0.113.7"), _asks(c, "203.0.113.8")] == [200, 429]
+
+
+def test_the_rate_limiter_forgets_callers_it_no_longer_needs(monkeypatch) -> None:
+    """Whoever has been quiet long enough has a full allowance again, exactly like a stranger."""
+    from thinqee.api import ratelimit
+
+    now = [1000.0]
+    monkeypatch.setattr(ratelimit.time, "monotonic", lambda: now[0])
+    limiter = ratelimit.RateLimiter(rate_per_min=10, burst=5)
+    for i in range(5000):
+        assert limiter.allow(f"visitor-{i}")
+    for _ in range(14):
+        assert limiter.allow("busy")
+    assert len(limiter) == 5001
+    now[0] += 61
+    assert limiter.allow("someone new")
+    assert len(limiter) == 2  # the newcomer, and the busy one, who has not made up for it yet
+    assert [limiter.allow("busy") for _ in range(12)] == [True] * 11 + [False]

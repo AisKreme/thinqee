@@ -26,6 +26,8 @@ import os
 import secrets
 from typing import TYPE_CHECKING, Optional
 
+from thinqee.api.caller import trusted_proxies
+
 if TYPE_CHECKING:
     from thinqee.config import Settings
 
@@ -62,7 +64,7 @@ def authenticated(request) -> bool:
 
 def _cookie_is_secure(request) -> bool:
     """Set ``Secure`` on the cookie behind TLS — direct https, or a trusted reverse proxy (Caddy)."""
-    return request.url.scheme == "https" or os.environ.get("THINQEE_TRUST_PROXY") == "1"
+    return request.url.scheme == "https" or trusted_proxies() > 0
 
 
 # Request bodies for the write-adjacent endpoints. Defined at module scope (not inside the factory) so

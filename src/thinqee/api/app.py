@@ -119,6 +119,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
 
     from thinqee.agents.retry import time_limit
     from thinqee.api.cache import Cache, cache_key
+    from thinqee.api.caller import caller
     from thinqee.api.queue import QueueLog
     from thinqee.api.ratelimit import RateLimiter
     from thinqee.api.schemas import AskRequest, AskResponse, ConfigResponse, FeedbackRequest
@@ -154,9 +155,6 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     # The 429/budget lines are resolved per-request so they can mirror the caller's `lang` (Q9.1).
     mailto = os.environ.get("THINQEE_CONTACT_EMAIL")
     origins = _csv("THINQEE_ALLOWED_ORIGINS", [])
-    # Only trust X-Forwarded-For when explicitly behind a proxy (Caddy sets it); otherwise a client
-    # could spoof the header to evade the per-IP rate limit.
-    trust_proxy = os.environ.get("THINQEE_TRUST_PROXY") == "1"
 
     # Optional remote MCP transport (ADR-009): mount the persona's MCP server on this service so it
     # inherits the cache, rate limit, budget guard, and tracing. Opt-in to keep the default lean.
@@ -170,7 +168,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         from thinqee.mcp.server import build_mcp_server
 
         async def ask_over_mcp(question: str, mode: str, request: Request) -> AskResponse:
-            return await answer(AskRequest(question=question, mode=mode), _caller(request))
+            return await answer(AskRequest(question=question, mode=mode), caller(request))
 
         mcp_server = build_mcp_server(ask_over_mcp, persona_name=settings.persona_name)
         # Stateless: both tools are single questions, so there is no session worth keeping in memory
@@ -232,11 +230,6 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
                 return hit
         return None
 
-    def _caller(request: Request) -> str:
-        """Whom a request counts against in the rate limit. Lives in memory only, never logged."""
-        xff = request.headers.get("x-forwarded-for", "").split(",")[0].strip() if trust_proxy else ""
-        return xff or (request.client.host if request.client else "unknown")
-
     @app.get("/healthz")
     async def healthz() -> dict:  # async: must answer even while every worker thread awaits the model
         return {"status": "ok", "notes": kb.manifest.note_count, "kb": kb.manifest.kb_commit_sha}
@@ -263,20 +256,20 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         return AskResponse(answer=voice.line(line, kb, lang=req.lang or "en"), verdict=verdict,
                            language=req.lang or "en", resolved_question=req.question)
 
-    async def answer(req: AskRequest, caller: str) -> AskResponse:
+    async def answer(req: AskRequest, asker: str) -> AskResponse:
         """One question from one caller, through every guard. `/api/ask` and the remote MCP tools both
         end here, so neither of them is a way around the rate limit or the budget."""
         try:
             with time_limit(answer_timeout):
-                return await _guarded(req, caller)
+                return await _guarded(req, asker)
         except Exception as exc:  # noqa: BLE001 — whatever broke, a visitor gets a clean reply
             # Kind and status only: the message may repeat the question or parts of the request.
             _log.warning("question not answered: %s %s", type(exc).__name__,
                          getattr(exc, "status_code", ""))
             return _notice(req, "unavailable", "unavailable")
 
-    async def _guarded(req: AskRequest, caller: str) -> AskResponse:
-        if not limiter.allow(caller):
+    async def _guarded(req: AskRequest, asker: str) -> AskResponse:
+        if not limiter.allow(asker):
             return _notice(req, "rate_limited", "rate_limited")
 
         # QD1/QD2: resolve a follow-up to a standalone question BEFORE the cache/pipeline, so routing and
@@ -332,7 +325,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         # Returns AskResponse normally; a raw JSONResponse where the verdict has its own HTTP status
         # (serialization is driven by response_model=AskResponse either way — the union just keeps the
         # type-checker honest).
-        resp = await answer(req, _caller(request))
+        resp = await answer(req, caller(request))
         status = _STATUS_FOR_VERDICT.get(resp.verdict)
         return JSONResponse(status_code=status, content=resp.model_dump()) if status else resp
 
@@ -343,7 +336,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         `/api/ask`, so only real cached answers are ratable and the server — not the client — owns the
         key. Always `{ok: true}` (2xx) except 429; an unknown question or a non-`answer` verdict is a
         silent no-op (no cache oracle beyond what `cached:true` already tells the caller)."""
-        if not feedback_limiter.allow(_caller(request)):
+        if not feedback_limiter.allow(caller(request)):
             return JSONResponse(status_code=429, content={"ok": False})
         hit = _lookup(req.question, req.mode, req.page, req.context)
         if hit is not None and hit.get("verdict") == "answer":
