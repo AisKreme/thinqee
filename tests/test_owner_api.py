@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from thinqee.api.app import create_app
-from thinqee.config import get_settings
+from thinqee.config import ConfigError, get_settings
 from thinqee.kb.loader import load_kb
 
 TOKEN = "s3cret-owner-token-at-least-32-chars-long"
@@ -132,10 +132,35 @@ def test_login_sets_httponly_samesite_cookie(monkeypatch, tmp_path, kb) -> None:
     assert "max-age" not in sc                                 # session cookie — dies with the browser
 
 
+@pytest.mark.parametrize(("headers", "secure"), [({"X-Forwarded-For": "203.0.113.7"}, True), ({}, False)])
+def test_the_cookie_is_https_only_when_the_owner_came_through_the_proxy(
+        monkeypatch, tmp_path, kb, headers, secure) -> None:
+    """The compose file trusts Caddy and also opens the port on the machine itself. There is no TLS on
+    that way in, and Safari drops a `Secure` cookie even from localhost: signing in would do nothing."""
+    monkeypatch.setenv("THINQEE_TRUST_PROXY", "1")
+    r = _client(monkeypatch, tmp_path, kb).post("/api/owner/login", json={"token": TOKEN}, headers=headers)
+    assert ("secure" in r.headers["set-cookie"].lower()) is secure
+
+
 def test_wrong_login_401_then_rate_limited(monkeypatch, tmp_path, kb) -> None:
     client = _client(monkeypatch, tmp_path, kb)
     codes = [client.post("/api/owner/login", json={"token": f"nope-{i}"}).status_code for i in range(12)]
     assert codes[0] == 401 and 429 in codes                   # guessing gets throttled to a crawl
+
+
+def test_characters_a_token_cannot_have_are_a_failed_sign_in_not_a_crash(monkeypatch, tmp_path, kb) -> None:
+    client = _client(monkeypatch, tmp_path, kb)
+    for nonsense in ("Schlüssel", "", " "):
+        assert client.post("/api/owner/login", json={"token": nonsense}).status_code == 401
+    bearer = [(b"authorization", "Bearer Schlüssel".encode())]
+    assert client.get("/api/owner/status", headers=bearer).status_code == 401
+    assert client.get("/", headers=bearer).status_code == 200
+
+
+def test_a_token_that_could_never_be_used_stops_the_start(monkeypatch, tmp_path, kb) -> None:
+    """It has to travel in a header and in a cookie. With an umlaut in it, the owner would be locked out."""
+    with pytest.raises(ConfigError, match="THINQEE_OWNER_TOKEN"):
+        _client(monkeypatch, tmp_path, kb, token="Übergroßer-Schlüssel-mit-32-Zeichen-oder-mehr")
 
 
 def test_cookie_authenticates_owner_api(monkeypatch, tmp_path, kb) -> None:

@@ -154,8 +154,8 @@ keeping only a timestamp). Whatever retention you promise in the privacy annex, 
 
 The rate limit counts per visitor, so the server has to know which address is the visitor's. The compose
 file sets `THINQEE_TRUST_PROXY=1` for the one proxy in front of it, Caddy. Put a CDN in front of that and
-it is `2`. Without any proxy it has to stay unset, or visitors can pass off a forged `X-Forwarded-For` as
-their address.
+it is `2`. Whoever opens the port to visitors without any proxy has to set it to `0`, or they can pass off
+a forged `X-Forwarded-For` as their address.
 
 If your own backend asks on behalf of its visitors, they all arrive from one address. Limit them there,
 and raise `THINQEE_RATE_PER_MIN` (10 by default, plus `THINQEE_RATE_BURST` at once) here. The daily budget

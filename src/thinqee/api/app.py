@@ -39,6 +39,9 @@ from thinqee.config import ConfigError, Settings, get_settings
 # neither still works — it just gets a plain free-text box and a machine's phrasing, which is honest.
 DEFAULT_PRIVACY_NOTE = "Questions may be logged anonymously."  # a service notice, not a voice
 
+# No client of this API sends more; the longest body it knows is the transcript of an owner's interview.
+MAX_BODY_BYTES = 1_000_000
+
 # Verdicts that are not an answer to the question but a state of the service. Every other one is a 200.
 _STATUS_FOR_VERDICT = {"rate_limited": 429, "unavailable": 503}
 
@@ -116,6 +119,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     from fastapi.middleware.cors import CORSMiddleware
     from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
     from starlette.concurrency import run_in_threadpool
+    from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 
     from thinqee.agents.retry import time_limit
     from thinqee.api.cache import Cache, answer_keys
@@ -203,6 +207,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type"],
     )
+    app.add_middleware(RequestBodyLimitMiddleware, max_body_size=MAX_BODY_BYTES)
     app.state.kb = kb
     app.state.ask_fn = ask_fn  # tests may swap this
     app.state.cache = cache
@@ -406,6 +411,9 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     from thinqee.api.owner import authenticated, owner_token
     from thinqee.api.pages import CONSOLE_PAGE_HTML, login_page, setup_page
 
+    if not owner_token().isascii():
+        raise ConfigError("THINQEE_OWNER_TOKEN travels in a header and a cookie, so it can only contain plain "
+                          "ASCII characters. Make one with: openssl rand -base64 32")
     _login_page = login_page(settings.persona_name)
     _setup_page = setup_page(settings.persona_name)
 

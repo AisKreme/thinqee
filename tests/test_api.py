@@ -365,3 +365,15 @@ def test_what_cannot_change_an_answer_keeps_the_cache(restart, tmp_path) -> None
     assert restart() is True
     (tmp_path / "persona" / "knowledge" / "chips.yaml").write_text('en: ["Another suggestion?"]')
     assert restart() is True
+
+
+@pytest.mark.parametrize("announced", [True, False])
+def test_an_oversized_body_is_turned_away_unread(monkeypatch, tmp_path, answer, announced) -> None:
+    """The body is parsed before anybody asks whose rate limit it counts against. One request of 60 MB
+    took 195 MB of memory and got its question back in full."""
+    c = _client(monkeypatch, tmp_path, CountingAsk(answer))
+    body = b'{"question": "' + b"a" * 2_000_000 + b'"}'
+    r = c.post("/api/ask", content=body if announced else iter([body]),  # an iterator goes out in chunks
+               headers={"content-type": "application/json"})
+    assert r.status_code == 413
+    assert len(r.content) < 200

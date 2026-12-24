@@ -40,6 +40,13 @@ def owner_token() -> str:
     return os.environ.get("THINQEE_OWNER_TOKEN", "").strip()
 
 
+def _is_token(offered: str) -> bool:
+    """``compare_digest``, because a plain ``==`` leaks the token prefix through timing. It refuses text
+    beyond ASCII with an exception, and a real token has none (``create_app`` checks that). Nothing at all
+    is never a token."""
+    return bool(offered) and offered.isascii() and secrets.compare_digest(offered, owner_token())
+
+
 # The session cookie the browser console rides on (Q14). The login POST sets the env token itself as
 # this cookie — HttpOnly, so page JS never holds the token again (XSS can't exfiltrate it). Session
 # cookie: no Max-Age, dies with the browser (sessionStorage parity).
@@ -49,22 +56,18 @@ COOKIE_NAME = "qee-owner"
 def authenticated(request) -> bool:
     """Whether a request presents the owner token — as a ``Bearer`` header OR the session cookie.
 
-    Returns ``False`` when no token is configured (the caller decides what an un-gated surface does).
-    ``compare_digest`` throughout: a plain ``==`` leaks the token prefix through timing."""
-    token = owner_token()
-    if not token:
+    Returns ``False`` when no token is configured (the caller decides what an un-gated surface does)."""
+    if not owner_token():
         return False
     header = request.headers.get("authorization", "")
     offered = header[7:].strip() if header.lower().startswith("bearer ") else ""
-    if offered and secrets.compare_digest(offered, token):
-        return True
-    cookie = request.cookies.get(COOKIE_NAME, "")
-    return bool(cookie) and secrets.compare_digest(cookie, token)
+    return _is_token(offered) or _is_token(request.cookies.get(COOKIE_NAME, ""))
 
 
 def _cookie_is_secure(request) -> bool:
-    """Set ``Secure`` on the cookie behind TLS — direct https, or a trusted reverse proxy (Caddy)."""
-    return request.url.scheme == "https" or trusted_proxies() > 0
+    """Set ``Secure`` on the cookie behind TLS — direct https, or through a trusted reverse proxy (Caddy).
+    Whoever opens the port on the machine itself has no TLS, and Safari would drop the cookie."""
+    return request.url.scheme == "https" or (trusted_proxies() > 0 and "x-forwarded-for" in request.headers)
 
 
 # Request bodies for the write-adjacent endpoints. Defined at module scope (not inside the factory) so
@@ -165,7 +168,7 @@ def build_owner_router(settings: "Settings", kb, queue, *, gap_fn=None, draft_fn
     def login(body: _LoginRequest, request: Request, response: Response) -> dict:
         response.headers["Cache-Control"] = "no-store"
         ip = request.client.host if request.client else "unknown"
-        if not body.token or not secrets.compare_digest(body.token.strip(), token):
+        if not _is_token(body.token.strip()):
             if not guard.allow(ip):
                 raise HTTPException(status_code=429, detail="Too many attempts.")
             raise HTTPException(status_code=401, detail="Bad owner token.")

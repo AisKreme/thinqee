@@ -6,6 +6,7 @@ The other API tests stub the pipeline. These run it for real, against a model on
 from __future__ import annotations
 
 import asyncio
+import gc
 import os
 import subprocess
 import sys
@@ -130,6 +131,25 @@ def test_a_model_that_fails_ends_in_a_clean_503_and_a_discreet_log(serve, model,
     logged = "\n".join(r.getMessage() for r in caplog.records if r.name == "thinqee")
     assert "401" in logged  # enough for the owner to see that the key is wrong
     assert "Jane Doe" not in logged and "sk-secret" not in logged
+
+
+def test_a_failure_nobody_waits_for_stays_out_of_the_log(serve, model, caplog) -> None:
+    """Python prints an exception that nobody collects, with its message and everything in it."""
+    model.status, model.delay = 400, 0.2
+    app = serve()
+
+    async def go() -> None:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+            asking = asyncio.create_task(
+                client.post("/api/ask", json={"question": "How does Jane Doe run retros?"}))
+            await asyncio.sleep(0.1)
+            asking.cancel()
+            await asyncio.sleep(0.3)
+
+    asyncio.run(go())
+    gc.collect()
+    assert len(model.requests) == 1  # the question was on its way when the visitor left
+    assert "Jane Doe" not in caplog.text
 
 
 def test_a_visitor_waits_out_a_rate_limit_once(serve, model, monkeypatch) -> None:

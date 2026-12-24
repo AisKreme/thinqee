@@ -36,7 +36,9 @@ class ModelServer:
                 body = json.loads(self.rfile.read(int(self.headers["content-length"])))
                 outer.requests.append(body)
                 time.sleep(outer.delay)
-                payload = _completion(body) if outer.status == 200 else {"error": {"message": "no"}}
+                # An error that repeats the request, as real providers do: nothing of it may be logged.
+                payload = (_completion(body) if outer.status == 200
+                           else {"error": {"message": f"cannot process {body['messages']}"}})
                 raw = json.dumps(payload).encode()
                 try:
                     self.send_response(outer.status)

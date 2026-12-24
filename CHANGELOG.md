@@ -47,6 +47,12 @@ never the question. Evals and the command line keep their patience.
   counts from the proxy that is trusted. An IPv6 /64 is one caller, and idle callers are forgotten.
 - The mounted MCP endpoint goes through the same cache, rate limit and budget as `/api/ask`. It used to
   call the pipeline directly. It also checks the `Origin` header against `THINQEE_ALLOWED_ORIGINS`.
+- A request body is limited to 1 MB. It used to be read whole before any other limit applied, and a
+  question that was too long came back in full.
+- A failure that nobody waits for any more stays out of the log too, instead of being printed by Python
+  with the question in it.
+- `THINQEE_OWNER_TOKEN` with anything but ASCII characters in it stops the start with an explanation. It
+  used to lock the owner out.
 - `AI_API_KEY` is handed to the provider and no longer copied into the environment, where every child
   process inherited it. The start-up banner of pydantic-ai is off: it looks for updates online.
 

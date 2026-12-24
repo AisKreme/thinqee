@@ -31,7 +31,7 @@ dependencies = [
 # Capped below the next major: those may change the API this code is written against.
 agents = ["pydantic-ai-slim[mistral,openai]>=2.53,<3"]
 # The public HTTP surface lives here. starlette comes with fastapi; it is named for its lower bound.
-api = ["fastapi>=0.133", "starlette>=1.3.1", "uvicorn>=0.34"]
+api = ["fastapi>=0.133", "starlette>=1.6", "uvicorn>=0.34"]
 # Source ingestion: PDF text extraction + certifi for reliable HTTPS (stdlib SSL alone
 # fails to verify on many macOS Python builds).
 # defusedxml parses sitemaps safely (no XXE / entity-expansion). pypdf = PDF text; certifi = HTTPS CAs.
