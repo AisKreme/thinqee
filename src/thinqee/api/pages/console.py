@@ -185,7 +185,7 @@ _SCRIPT = """<script>
     var box = el("qee-own-stats");
     box.textContent = "";
     box.appendChild(stat("open questions", String(s.pending_count)));
-    box.appendChild(stat("helpful votes", String(s.praise_count)));   // Q16: positive feedback, a counter
+    box.appendChild(stat("helpful votes", String(s.praise_count)));   // positive feedback is only counted
     box.appendChild(stat("signed notes", String(s.note_count)));
     box.appendChild(stat("knowledge base", s.kb_sha.slice(0, 7)));
     box.appendChild(stat("engine", s.engine_version));

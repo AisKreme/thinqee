@@ -34,8 +34,8 @@ add tests that require network or a key.
 - `ruff check src tests` and `pytest -q` are green.
 - New user-facing behavior has a test.
 - The eval gate still passes: `thinqee eval --self-test --kb examples/qee`.
-- No new dependency without a clear, failing requirement (principle 7 — climb the ladder only when
-  forced). Heavy/optional deps go behind an extra in `pyproject.toml`.
+- No new dependency without a clear, failing requirement ("climb the ladder only when forced"). Heavy/optional
+  deps go behind an extra in `pyproject.toml`.
 
 ## Scope
 

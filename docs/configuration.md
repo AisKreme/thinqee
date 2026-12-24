@@ -38,7 +38,7 @@ server. `thinqee doctor` tells you which settings cannot work.
 | `THINQEE_ALLOWED_ORIGINS` | none | The addresses of the websites that show the widget, separated by commas. |
 | `THINQEE_BASE_URL` | none | The address of your website. It turns the `page_path` of a note into a link. |
 | `THINQEE_CONTACT_EMAIL` | none | The address behind "ask the real human". Every visitor can see it. |
-| `THINQEE_PRIVACY_NOTE` | "Questions may be logged anonymously." | A short privacy notice below the widget. |
+| `THINQEE_PRIVACY_NOTE` | "Questions may be logged anonymously." | A short privacy notice below the widget, the same for every language. For one per language, reword `privacy` [in `voice.yaml`](#the-words-around-an-answer). |
 | `THINQEE_CHIPS_EN`, `THINQEE_CHIPS_DE` … | `knowledge/chips.yaml` | Suggested questions for one language, separated by commas. |
 | `THINQEE_SITE_CHIPS` | `knowledge/chips.yaml` | A JSON file with suggested questions for single pages. |
 
