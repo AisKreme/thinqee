@@ -4,16 +4,34 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Dependencies move while this repo rests. Once a week is enough to hear about it from CI
+    # instead of from someone whose fresh install does not start.
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
 
 jobs:
   test:
+    # Both ends of what pyproject.toml allows: the newest versions, and exactly the lower bounds.
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { python: "3.12", resolution: highest }
+          - { python: "3.14", resolution: highest }
+          - { python: "3.12", resolution: lowest-direct }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
-      - run: pip install -e ".[dev,agents,ingest,api,observability,mcp]"
+          python-version: ${{ matrix.python }}
+      - run: pip install uv   # pip itself cannot install the lower bounds
+      - run: >-
+          uv pip install --system --resolution ${{ matrix.resolution }}
+          -e ".[dev,agents,ingest,api,observability,mcp]"
       - run: ruff check src tests
       - run: pytest -q
 
@@ -22,8 +40,8 @@ jobs:
     # pyright release can't fail an unrelated PR — bump deliberately.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - run: python -m venv .venv   # pyrightconfig.json resolves imports against ./.venv
@@ -34,22 +52,30 @@ jobs:
       - run: npx --yes pyright@1.1.409
 
   audit:
-    # Dependency audit (security-checklist item): known-vulnerability scan over the full install.
+    # Dependency audit (security-checklist item): known-vulnerability scan over the full install, at
+    # both ends — a lower bound with a known hole is a hole someone can still install.
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        resolution: [highest, lowest-direct]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: pip install -e ".[dev,agents,ingest,api,observability,mcp]" pip-audit
-      - run: pip-audit
+      - run: pip install uv pip-audit
+      - run: >-
+          uv pip compile pyproject.toml -q --all-extras --no-emit-package thinqee
+          --resolution ${{ matrix.resolution }} -o audited.txt
+      - run: pip-audit -r audited.txt --no-deps --disable-pip
 
   gate-self-test:
     # Proves the eval gate catches a deliberately broken refusal. Deterministic — no API key.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - run: pip install -e ".[agents]"
@@ -65,8 +91,8 @@ jobs:
       AI_MODEL: mistral:mistral-medium-latest
       PERSONA_NAME: Qee
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - run: pip install -e ".[agents]"
