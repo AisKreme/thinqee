@@ -107,7 +107,7 @@ def run_doctor(kb_path: str | Path | None = None) -> int:
     if os.environ.get("THINQEE_OWNER_TOKEN") and not os.environ.get("THINQEE_PRIVACY_NOTE"):
         r.line(_WARN, "privacy",
                "THINQEE_PRIVACY_NOTE is empty — set a visible notice for a public deployment "
-               "(see docs/privacy-annex.md)")
+               "(https://github.com/AisKreme/thinqee/blob/main/docs/privacy-annex.md)")
 
     if not env_ok or not backend_ok or r.fails:
         _next_steps()

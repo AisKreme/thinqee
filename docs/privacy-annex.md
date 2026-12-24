@@ -46,12 +46,12 @@ carrying **no identifier** — so no consent is required:
 
 If you are the **operator signed into the owner console**, one additional cookie is set: a session
 cookie, `HttpOnly`, used only to keep you signed in. It is not set for visitors.
-<!-- code anchor: owner console session cookie (Q14/ADR-017) -->
+<!-- code anchor: api/owner.py, the owner console's session cookie -->
 
 ### 4. IP addresses
 Your IP address is used **transiently, in memory only**, to rate-limit requests and prevent abuse
 (Art. 6(1)(f)); it is **not written to any log or database** by default.
-<!-- code anchor: api/ratelimit.py in-memory buckets; serve access_log=False by default (Q22.1) -->
+<!-- code anchor: api/ratelimit.py in-memory buckets; serve access_log=False by default -->
 
 ### 5. Recipients / processors
 - **Inference provider** — `‹inference provider›` receives the question to generate an answer. Conclude
@@ -117,13 +117,13 @@ und **ohne Kennung** — daher ist keine Einwilligung nötig:
 
 Bist du der **in der Owner-Konsole angemeldete Betreiber**, wird zusätzlich ein Session-Cookie gesetzt
 (`HttpOnly`), nur um dich angemeldet zu halten. Für Besucher wird es nicht gesetzt.
-<!-- code anchor: Owner-Konsolen-Session-Cookie (Q14/ADR-017) -->
+<!-- code anchor: api/owner.py, Session-Cookie der Owner-Konsole -->
 
 ### 4. IP-Adressen
 Deine IP-Adresse wird **flüchtig, nur im Arbeitsspeicher** verarbeitet, um Anfragen zu begrenzen und
 Missbrauch zu verhindern (Art. 6 Abs. 1 lit. f); sie wird standardmäßig **in kein Log und keine
 Datenbank geschrieben**.
-<!-- code anchor: api/ratelimit.py In-Memory-Buckets; serve access_log=False als Default (Q22.1) -->
+<!-- code anchor: api/ratelimit.py In-Memory-Buckets; serve access_log=False als Default -->
 
 ### 5. Empfänger / Auftragsverarbeiter
 - **Inferenz-Anbieter** — `‹Inferenz-Anbieter›` erhält die Frage zur Antworterzeugung. Schließe einen

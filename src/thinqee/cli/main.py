@@ -119,7 +119,8 @@ def init(
                "[dim]Add [/dim][bold]--deploy[/bold][dim] to also scaffold a Dockerfile + compose + "
                "Caddyfile.[/dim]\n")
             + "[dim]Team? A knowledge maintainer needs only a browser — see [/dim]"
-              "[bold]docs/collaboration.md[/bold][dim]; CODEOWNERS is your sign-off gate.[/dim]\n"
+              "[bold]https://github.com/AisKreme/thinqee/blob/main/docs/collaboration.md[/bold]"
+              "[dim]; CODEOWNERS is your sign-off gate.[/dim]\n"
             + "[dim]Stuck? [/dim][bold]thinqee doctor[/bold][dim] checks every one of those in 5 seconds.[/dim]",
             title="thinqee init",
         )

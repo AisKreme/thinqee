@@ -112,7 +112,7 @@ token API:
 Configure it per embedding with attributes (behaviour) — theme it with the same tokens as above (they
 pierce this Shadow DOM too, so the `warm` set gives the corner chat the same warm look).
 
-**The grammar (ADR-014): a discrete choice is an attribute, a stepless value is a CSS token.** So
+**The grammar: a discrete choice is an attribute, a stepless value is a CSS token.** So
 `badge-corner` (one of four corners) is an attribute, while `--qee-badge-offset` (how far the dot sits
 from it) is a token. This rule — not per-feature taste — decides how any new option is exposed.
 
@@ -187,7 +187,7 @@ the two persisted values below). It is used only to reformulate the question —
 grounded in signed notes and cited, exactly as a first turn. When a follow-up **is** rewritten, the
 panel shows a small `understood as: <the standalone question>` line so a wrong resolution is visible,
 not silent (its label is the `understood` `ui:` key, themable per language via `voice.yaml`). The
-full-panel `<qee-terminal>` is single-shot and sends no history. (Engine detail: ADR-023.)
+full-panel `<qee-terminal>` is single-shot and sends no history.
 
 **App context — `context` (custom & native embedders).** `POST /api/ask` accepts an optional
 `context` string: free-form "where the user is" (the doc section, the app screen or state, the selected
@@ -200,7 +200,7 @@ opt-in, not on by default; and two requests with **different** `context` get **s
 your configured model endpoint as background for the rewriter; the engine treats it as opaque, keeps no
 session, and stores nothing — but *what you place in it is your responsibility*. Keep it to
 non-personal app state (a page id, a screen name, a public entity), never a user's identity or private
-details. The stock widget does not set `context` today (an attribute for it is parked, ADR-028); custom
+details. The stock widget does not set `context` today (an attribute for it is parked); custom
 pages and native clients set it directly on the contract (see [`native-clients.md`](native-clients.md)).
 
 **Source links are interceptable.** A click on a source link is delegated on the element and dispatches a

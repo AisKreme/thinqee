@@ -9,7 +9,7 @@ services:
     environment:
       THINQEE_DATA_DIR: /data
       THINQEE_TRUST_PROXY: ${THINQEE_TRUST_PROXY:-1}  # how many proxies are in front: Caddy
-      # Uncomment to enable self-hosted tracing (ADR-006); needs the [observability] extra in the image.
+      # Uncomment to enable self-hosted tracing; needs the [observability] extra in the image.
       # PHOENIX_COLLECTOR_ENDPOINT: http://phoenix:6006/v1/traces
     volumes:
       - thinqee_data:/data
@@ -20,7 +20,7 @@ services:
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
 
-  # Self-hosted observability (ADR-006). Enable with: docker compose --profile obs up -d
+  # Self-hosted observability. Enable with: docker compose --profile obs up -d
   phoenix:
     image: arizephoenix/phoenix:version-23.2.0
     profiles: ["obs"]

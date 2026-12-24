@@ -11,7 +11,7 @@ the notes is declined honestly, in that person's voice. The persona is **config,
 
 [![CI](https://github.com/AisKreme/thinqee/actions/workflows/ci.yml/badge.svg)](https://github.com/AisKreme/thinqee/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/thinqee?color=blue)](https://pypi.org/project/thinqee/)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/AisKreme/thinqee/blob/main/LICENSE)
 
 `thinqee` is **persona-agnostic**: it contains no one's data. You install the engine and point it at
 your *own* knowledge base. It never downloads or trains anything — it only calls the model endpoint
@@ -41,7 +41,7 @@ Then ask it something it doesn't know, and watch it say so honestly — that ref
 working, not failing. It says so in neutral words until you write your own in `knowledge/voice.yaml`.
 Stuck anywhere? `thinqee doctor` prints a one-screen ✓/⚠/✗ preflight with the exact fix for each problem
 and names the files that still hold example text. To put the widget on your own site, see
-[`EMBEDDING.md`](EMBEDDING.md).
+[`EMBEDDING.md`](https://github.com/AisKreme/thinqee/blob/main/EMBEDDING.md).
 
 `thinqee init` scaffolds the full knowledge tree, an optional `prompts/` override slot, a starter eval
 set (with injection refusal probes, so **your fork is born with a conscience**), an Ollama-first
@@ -52,13 +52,13 @@ set (with injection refusal probes, so **your fork is born with a conscience**),
 | Role | What you install | What you do |
 |---|---|---|
 | **Visitor** | nothing | Use a deployed persona's page, its embedded widget, or its `/mcp` endpoint. |
-| **Persona owner** | the **engine** (`pip install thinqee` / `uvx thinqee`) | the ten minutes above: `init`, write and **sign** your notes, `serve`. Your own server hosts `/widget.js` — a thinqee widget is never installed from npm or a CDN (that's deliberate; see [`EMBEDDING.md`](EMBEDDING.md)). |
+| **Persona owner** | the **engine** (`pip install thinqee` / `uvx thinqee`) | the ten minutes above: `init`, write and **sign** your notes, `serve`. Your own server hosts `/widget.js` — a thinqee widget is never installed from npm or a CDN (that's deliberate; see [`EMBEDDING.md`](https://github.com/AisKreme/thinqee/blob/main/EMBEDDING.md)). |
 | **Contributor** | this repo (`pip install -e ".[agents,api]"`) | hack on the engine, `pytest`. |
 
 **Working as a team?** A knowledge maintainer needs only a **browser** — no install. The team layer is
 your git host: `thinqee init` scaffolds `CODEOWNERS`, and with branch protection a code owner's merge
 *is* the sign-off gate (thinqee builds no accounts of its own). Notes are edited in github.dev, opened
-as a PR, and CI (`thinqee eval`) shows red/green. See [`docs/collaboration.md`](docs/collaboration.md).
+as a PR, and CI (`thinqee eval`) shows red/green. See [`docs/collaboration.md`](https://github.com/AisKreme/thinqee/blob/main/docs/collaboration.md).
 
 Everything below is detail, in reading order:
 [How it works](#how-it-works) ·
@@ -119,9 +119,9 @@ anthropic:…, groq:… work the same). Every agent role takes an optional overr
 `AI_MODEL_INTERVIEWER`, `AI_MODEL_LIBRARIAN` and `AI_MODEL_DIGEST` — unset, a role follows
 `AI_MODEL`. The console shows the effective model per role. How `AI_MODEL` is asked is up to you as
 well: `AI_REASONING_EFFORT`, `AI_TEMPERATURE`, `AI_MAX_OUTPUT_TOKENS` and `AI_OUTPUT_MODE`, explained in
-[`.env.example`](.env.example).
+[`.env.example`](https://github.com/AisKreme/thinqee/blob/main/.env.example).
 
-A second example, [`examples/anna/`](examples/anna), shows what a persona of an actual *person*
+A second example, [`examples/anna/`](https://github.com/AisKreme/thinqee/tree/main/examples/anna), shows what a persona of an actual *person*
 looks like — a fictional agile coach, with the availability, the values-from-real-stories and the
 contested positions that a docs bot has no use for. Read Qee to learn the engine; read Anna to see
 the shape of your own.
@@ -184,7 +184,7 @@ AI_API_KEY=... PERSONA_NAME=Qee THINQEE_KB_PATH=examples/qee \
 
 The deployed instance is the **admin interface** — like a Coolify or Plausible instance. Visitors
 never come here: they meet the persona through the widget **embedded on your own site**
-([`EMBEDDING.md`](EMBEDDING.md)). `serve` also pre-warms the answers to your own chip questions at
+([`EMBEDDING.md`](https://github.com/AisKreme/thinqee/blob/main/EMBEDDING.md)). `serve` also pre-warms the answers to your own chip questions at
 startup, so the first visitor never waits for a question you put on your own front page.
 
 Hardened for a public link: SQLite answer cache with single-flight, per-IP rate limit + a daily
@@ -208,7 +208,7 @@ once a token is set, `/studio` asks for the same sign-in. Without the token, `/`
 is not registered at all — a deployment that hasn't opted in has nothing to find.
 
 **Qee** — thinqee's face — greets the terminal and reacts to each answer (thinking, answered, an
-in-voice decline…). See [`BRAND.md`](BRAND.md) for the character, and [`EMBEDDING.md`](EMBEDDING.md)
+in-voice decline…). See [`BRAND.md`](https://github.com/AisKreme/thinqee/blob/main/BRAND.md) for the character, and [`EMBEDDING.md`](https://github.com/AisKreme/thinqee/blob/main/EMBEDDING.md)
 for putting the widget on your own page. Forks get a neutral face + a playground to design their own.
 
 ### One engine, two faces
@@ -225,12 +225,12 @@ Pick the surface, not a second backend:
 ```
 
 Both live in one Shadow-DOM bundle and are themed purely through CSS custom properties (a `warm` reference
-theme in [`EMBEDDING.md`](EMBEDDING.md) recolours either without touching widget code). The corner chat
+theme in [`EMBEDDING.md`](https://github.com/AisKreme/thinqee/blob/main/EMBEDDING.md) recolours either without touching widget code). The corner chat
 adds curated per-page chips and a strictly-reactive `attention` wave — it never watches what a visitor
 types. Name the address of your page in `THINQEE_ALLOWED_ORIGINS`, or the browser blocks the script. Try
 both in `/studio`, which previews them in a real device frame against the real endpoints. For apps, embed
 the widget in a WebView or build a native client against the same contract — see
-[`native-clients.md`](native-clients.md).
+[`native-clients.md`](https://github.com/AisKreme/thinqee/blob/main/native-clients.md).
 
 ## Use it inside an agent (MCP)
 
@@ -271,13 +271,13 @@ Every AI draft carries `drafted_by: ai:<model>` and stays `signed: false` until 
 
 ### Agent skills
 
-Two skills in [`skills/`](skills) make thinqee a first-class citizen of an agent (e.g. Claude) — you
+Two skills in [`skills/`](https://github.com/AisKreme/thinqee/tree/main/skills) make thinqee a first-class citizen of an agent (e.g. Claude) — you
 install one by copying its folder into your agent's skills directory:
 
-- **[`consult-persona`](skills/consult-persona/SKILL.md)** — call a deployed persona's `/api/ask`
+- **[`consult-persona`](https://github.com/AisKreme/thinqee/blob/main/skills/consult-persona/SKILL.md)** — call a deployed persona's `/api/ask`
   mid-task and relay its cited answer, surfacing a `decline` or "not in my notes" instead of working
   around it.
-- **[`persona-interview`](skills/persona-interview/SKILL.md)** — run the engine's interviewer to build
+- **[`persona-interview`](https://github.com/AisKreme/thinqee/blob/main/skills/persona-interview/SKILL.md)** — run the engine's interviewer to build
   your own persona, one signed note at a time (it facilitates; it never ghostwrites).
 
 ## Capabilities
@@ -331,17 +331,17 @@ only three strictly-functional values (a once-per-session greeting flag; the lau
 if you drag it; a once-per-session marker for the AI disclosure). Visitors see an **"you're talking
 to an AI" notice at first contact** (EU AI Act Art. 50) — default-active, shown in the widget's
 language, rewordable per persona but never silent. A copy-ready privacy-policy annex (EN + DE) ships
-in [`docs/privacy-annex.md`](docs/privacy-annex.md) — fill the placeholders and have it reviewed
+in [`docs/privacy-annex.md`](https://github.com/AisKreme/thinqee/blob/main/docs/privacy-annex.md) — fill the placeholders and have it reviewed
 before a public launch.
 
 ## Contributing
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md). Planned-but-frozen ideas live in [`post-v1.md`](post-v1.md).
+See [`CONTRIBUTING.md`](https://github.com/AisKreme/thinqee/blob/main/CONTRIBUTING.md). Planned-but-frozen ideas live in [`post-v1.md`](https://github.com/AisKreme/thinqee/blob/main/post-v1.md).
 AI-assisted contributions are welcome — the human contributor signs off (DCO) and stands behind the
 diff.
 
 ## License
 
-[Apache-2.0](LICENSE) — permissive, with an explicit patent grant, so any product can host the
+[Apache-2.0](https://github.com/AisKreme/thinqee/blob/main/LICENSE) — permissive, with an explicit patent grant, so any product can host the
 engine. Contributions are accepted under the [DCO](https://developercertificate.org/) (sign off with
-`git commit -s`); there is no CLA. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+`git commit -s`); there is no CLA. See [`CONTRIBUTING.md`](https://github.com/AisKreme/thinqee/blob/main/CONTRIBUTING.md).

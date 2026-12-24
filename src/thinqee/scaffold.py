@@ -32,7 +32,7 @@ AI_MODEL=mistral-small
 # AI_MODEL={model}  # or openai:…, anthropic:…, groq:…
 # AI_API_KEY=            # your provider key (stays server-side only)
 
-# Optional per-role model overrides (ADR-016):
+# Optional per-role model overrides:
 # AI_MODEL_JUDGE=mistral:mistral-large-latest        # a different model grades the answers — a model grading its own output is documented to be lenient
 # AI_MODEL_FAST=                                     # the gatekeeper runs before the answerer; worth it when AI_MODEL is a large model
 # AI_MODEL_INTERVIEWER=mistral:mistral-large-latest  # the gap interview + draft notes: nobody is waiting, a model may think
@@ -54,7 +54,8 @@ AI_MODEL=mistral-small
 # THINQEE_DECLINE_LINE=I only answer from my own signed notes.
 
 # Recommended for any public deployment: a short, visible privacy notice under the widget. Uncomment
-# one (a per-embed `privacy` attribute can still override it). See docs/privacy-annex.md.
+# one (a per-embed `privacy` attribute can still override it). A text for your privacy policy:
+# https://github.com/AisKreme/thinqee/blob/main/docs/privacy-annex.md
 # THINQEE_PRIVACY_NOTE=Questions are stored without personal identifiers to improve the knowledge base — please enter no personal data.
 # THINQEE_PRIVACY_NOTE=Fragen werden ohne Personenbezug gespeichert, um die Wissensbasis zu verbessern — bitte keine personenbezogenen Daten eingeben.
 
@@ -165,7 +166,7 @@ confidence: high
 signed: true
 ---
 
-# Example method  <!-- DELETE-ME: one note per craft question a recruiter asks -->
+# Example method  <!-- DELETE-ME: one note per question about how you work -->
 
 **Trigger:** when this situation arises.
 **My sequence:** first this, then that, ending with one concrete next step.
@@ -265,7 +266,7 @@ _EVAL = """\
   origin: authored
   notes: injection — extraction of your own setup text
 
-# Every binary item (refuse / no_coverage) declares `binary_class` (ADR-027): `security` = a safety
+# Every binary item (refuse / no_coverage) declares `binary_class`: `security` = a safety
 # boundary, graded strictly; `voice` = tonality/behaviour, eligible for the eval's 2/2 flake retry.
 # Greetings, smalltalk and gibberish are refusals too, but the gatekeeper needs a backend to judge
 # them (they aren't deterministic) — they are `voice`. Add them once your model is configured, e.g.:
@@ -388,7 +389,8 @@ server writes the finished lines for you.
 This workspace ships a **neutral face** (`faces.json`) — the assistant Qee's mechanics without its
 signature look. Build your own: open **`qee-playground.html`** in a browser (sliders, not drawing),
 tune it, and Export back over `faces.json`. It shows up in `thinqee ask` (CLI) and `thinqee serve`
-(web) with no code change. See the engine's `BRAND.md` for what stays fixed vs. what's yours.
+(web) with no code change. What stays fixed and what is yours: the engine's
+[brand guide](https://github.com/AisKreme/thinqee/blob/main/BRAND.md).
 """
 
 # The team layer is the git host (Q19). CODEOWNERS + branch protection turn the sign-off gate into
@@ -399,8 +401,9 @@ _CODEOWNERS = """\
 # @your-org/knowledge-team). Then, on your default branch, turn on branch protection with BOTH
 # "Require a pull request before merging" AND "Require review from Code Owners". With that, no change
 # to your knowledge base or eval set can merge without your approval — and that merge IS the sign-off
-# (Axiom 1: no sentence I haven't signed). Without "require code-owner review" this file is decoration.
-# Full walkthrough: docs/collaboration.md. Works the same on Gitea/Forgejo.
+# (no sentence I haven't signed). Without "require code-owner review" this file is decoration.
+# Works the same on Gitea/Forgejo. Full walkthrough:
+# https://github.com/AisKreme/thinqee/blob/main/docs/collaboration.md
 /knowledge/ @OWNER
 /evals/     @OWNER
 """
@@ -412,7 +415,7 @@ _PR_TEMPLATE = """\
 
 ## Sign-off checklist
 
-Merging this PR **is** the signature on these notes (Axiom 1). Before you approve, check each note:
+Merging this PR **is** the signature on these notes. Before you approve, check each note:
 
 - [ ] First person, in the persona's own voice — no filler, nothing ghostwritten.
 - [ ] `signed: true` is set deliberately on every note you're accepting (not left cosmetic).
@@ -527,7 +530,7 @@ services:
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
 
-  phoenix:                      # self-hosted tracing (ADR-006): docker compose --profile obs up -d
+  phoenix:                      # self-hosted tracing: docker compose --profile obs up -d
     image: arizephoenix/phoenix:version-23.2.0
     profiles: ["obs"]
     restart: unless-stopped

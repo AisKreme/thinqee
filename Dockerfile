@@ -1,5 +1,5 @@
-# thinqee API + web terminal. Boring, portable, EU-hostable (ADR-005).
-# By default this serves the demo persona ("Qee" — the project's own docs, ADR-012) as a live
+# thinqee API + web terminal. Boring, portable, EU-hostable.
+# By default this serves the demo persona ("Qee" — the project's own docs) as a live
 # demo. A real persona repo copies its own knowledge/ in and sets THINQEE_KB_PATH.
 FROM python:3.12-slim
 

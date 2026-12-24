@@ -60,7 +60,7 @@ because the grounding boundary (layer 1) holds regardless.
   in constant time and rate-limited against guessing; without it the routes are not registered at all.
   Sign-in sets the token as an **HttpOnly** cookie (the page JS never holds it); the console never sees
   a consent address, and never writes to the knowledge base or eval set — its browser flows produce
-  artefacts you commit through git (recorded as ADR-015 and ADR-017).
+  artefacts you commit through git.
 
 The deployment-facing privacy obligations (retention, DPAs, visible notice) are summarised in
 [`docs/privacy-annex.md`](docs/privacy-annex.md).

@@ -9,8 +9,7 @@ in-browser editor (github.dev) is the markdown editor nobody has to build; and C
 every PR) is the red/green quality gate a maintainer reads without installing anything.
 
 Why no accounts inside thinqee? Because a second identity store would be worse than the git host's:
-another thing to secure, recover, and audit, duplicating what the host does well. (Recorded as
-ADR-020, "the team layer is the git host".)
+another thing to secure, recover, and audit, duplicating what the host does well.
 
 ## The roles
 
@@ -18,11 +17,11 @@ ADR-020, "the team layer is the git host".)
 |---|---|---|
 | **Owner / setter** | pip, git, docker | deploys, holds the console token, sets branch protection, **signs by merging** |
 | **Knowledge maintainer** | a browser + a repo invite | writes/edits notes in github.dev, opens a PR, reads CI |
-| **Agent** (optional, ADR-019 "curated over accumulated") | MCP + a local clone | pulls the queue, drafts notes — **never signs** |
+| **Agent** (optional) | MCP + a local clone | pulls the queue, drafts notes — **never signs** |
 
-The console token (ADR-015/017) stays the **ops console** — one person, deploy-side. **Knowledge
-governance with real people lives in the git host.** A code owner's merge **is** the sign-off (Axiom 1:
-no sentence I haven't signed), enforced by branch protection.
+The console token stays the **ops console** — one person, deploy-side. **Knowledge
+governance with real people lives in the git host.** A code owner's merge **is** the sign-off
+(no sentence I haven't signed), enforced by branch protection.
 
 ## 1. Owner sets it up (once, ~15 minutes)
 

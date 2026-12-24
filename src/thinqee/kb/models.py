@@ -37,7 +37,7 @@ class Lane(str, Enum):
 
     CRAFT = "craft"          # methods, templates, sources
     VALUES = "values"        # values, positions
-    LOGISTICS = "logistics"  # exact recruiter facts
+    LOGISTICS = "logistics"  # exact facts: availability, location, terms
     SITE = "site"            # facts about the owner's own pages/products (Q4.1)
 
 

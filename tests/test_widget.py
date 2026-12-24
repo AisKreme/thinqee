@@ -224,7 +224,7 @@ def test_chat_morph_is_a_lightweight_fade_rise() -> None:
 
 
 def test_chat_is_paper_not_form() -> None:
-    """Maik's redesign: one radius everywhere (no 999px pills on chips/badge), chips transparent, a compact
+    """One radius everywhere (no 999px pills on chips/badge), chips transparent, a compact
     icon send button (accent belongs to Qee + links, not a big send surface), dashed inset dividers, a soft
     panel-shadow token, and a header subline instead of a floating tag."""
     # one radius: chips + verdict badge inherit --qee-radius, no leftover pills (the round launcher/dot are ok)

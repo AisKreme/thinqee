@@ -1,7 +1,7 @@
 # Deploy runbook (EU VPS + Docker Compose)
 
 The engine ships a reference deployment: one `api` container + a SQLite volume, optionally behind
-Caddy for automatic HTTPS (ADR-005). A persona repo gets its own set with **`thinqee init --deploy`**
+Caddy for automatic HTTPS. A persona repo gets its own set with **`thinqee init --deploy`**
 (or `thinqee init ./p --deploy`), which scaffolds a `Dockerfile` / `docker-compose.yml` / `Caddyfile`
 that install thinqee from PyPI and copy the signed workspace in. Don't hand-copy the engine's own root
 `Dockerfile`: it does a *source* install (`pip install ".[…]"` over `COPY . /app`), and a persona
@@ -20,11 +20,11 @@ The server runs as the user `thinqee`, without root and without any extra privil
    THINQEE_KB_PATH=/app/examples/anna     # or your mounted knowledge/
    AI_MODEL=mistral:mistral-small-latest
    AI_API_KEY=...                              # server-side only
-   # AI_MODEL_JUDGE=mistral:mistral-large-latest  # optional: a different model grades the evals (ADR-016)
+   # AI_MODEL_JUDGE=mistral:mistral-large-latest  # optional: a different model grades the evals
    # AI_MODEL_FAST=…                              # optional: a small model for the gatekeeper hop
-   # AI_MODEL_INTERVIEWER=…                       # optional: gap interview + draft notes (Q26)
-   # AI_MODEL_LIBRARIAN=…                         # optional: ingest distil / synthesis (Q26)
-   # AI_MODEL_DIGEST=…                            # optional: weekly digest clustering (Q26)
+   # AI_MODEL_INTERVIEWER=…                       # optional: gap interview + draft notes
+   # AI_MODEL_LIBRARIAN=…                         # optional: ingest distil / synthesis
+   # AI_MODEL_DIGEST=…                            # optional: weekly digest clustering
    THINQEE_ALLOWED_ORIGINS=https://your-site.eu
    THINQEE_CONTACT_EMAIL=you@your-site.eu
    THINQEE_DAILY_BUDGET=500                    # questions per day that may reach the model
@@ -33,20 +33,20 @@ The server runs as the user `thinqee`, without root and without any extra privil
 
    The hosted default is `mistral:mistral-small-latest`: an answer takes two model calls while a
    visitor waits, and this model reasons only when asked to. All `AI_MODEL_*` per-role overrides are
-   optional (ADR-016, Q26); unset, every role follows `AI_MODEL`.
+   optional; unset, every role follows `AI_MODEL`.
 
 ### Any OpenAI-compatible provider
 
-A provider without a slug of its own works through its endpoint. Scaleway in Paris, for example:
+A provider without a slug of its own works through its endpoint:
 
 ```
-AI_BASE_URL=https://api.scaleway.ai/v1
-AI_MODEL=qwen3.5-397b-a17b     # the plain name, without a provider prefix
+AI_BASE_URL=https://api.your-provider.eu/v1
+AI_MODEL=the-model-name        # as the provider spells it, without a prefix
 AI_API_KEY=...
-AI_OUTPUT_MODE=json_schema     # it documents JSON schemas, but no way to force a tool call
-AI_REASONING_EFFORT=none       # a visitor is waiting
+AI_REASONING_EFFORT=none       # a visitor is waiting; leave it out if the model has no such setting
 AI_TEMPERATURE=0.2             # stay close to the notes
 AI_MAX_OUTPUT_TOKENS=700       # caps the price of a single answer
+# AI_OUTPUT_MODE=json_schema   # only if the provider cannot be forced to call a tool
 ```
 
 `thinqee doctor` tells you when one of these cannot work. Where a provider's company sits says nothing
@@ -64,13 +64,13 @@ curl -s https://ask.your-site.eu/healthz  # {"status":"ok",...}
 Redeploy after a code or KB change is the same two lines. The SQLite cache/queue live on the
 `thinqee_data` volume and survive restarts; a changed note or prompt naturally invalidates the cache
 (their content is part of the cache key), and the container **re-warms the chip answers itself at startup** —
-there is no warm step to remember (Q12; it used to be a `docker compose exec` you could forget, and
+there is no warm step to remember (it used to be a `docker compose exec` you could forget, and
 forgetting it meant the first visitor paid full model latency on your own front-page question).
 
 ## The owner console
 
 Set `THINQEE_OWNER_TOKEN` (32+ random characters — `openssl rand -base64 32`) and open
-`https://ask.your-site.eu/`: the instance **is** your admin app (ADR-022) — a login page takes your
+`https://ask.your-site.eu/`: the instance **is** your admin app — a login page takes your
 token and forwards you to `/console`. (Visitors never browse the instance: they meet the persona
 through the widget embedded on your own site, `EMBEDDING.md`.) You get
 what is deployed (persona, KB commit, note count) and the questions your notes could not answer — the
@@ -92,7 +92,7 @@ the queue, digest, gap-interview, draft-note and promote tools over MCP. Point i
 with `THINQEE_SERVER_URL=https://ask.your-site.eu` + `THINQEE_OWNER_TOKEN` (the console token), or omit
 `THINQEE_SERVER_URL` to work the local `queue.db`. Owner interview/draft/digest calls run **past the
 visitor daily budget** (they are your work, not traffic). The agent writes draft notes into your clone
-for you to review and sign — the server never writes the KB (see `adr/019`).
+for you to review and sign — the server never writes the KB.
 
 For **non-technical maintainers** who tend the knowledge without installing anything, the team layer is
 your git host: `CODEOWNERS` + branch protection make a code owner's merge the sign-off gate, and notes
@@ -107,7 +107,7 @@ Sign-in sets an HttpOnly session cookie (the page JS never holds the token), so 
 set on the server** — both flows end in an artefact you commit through git, because a file written into
 a container is lost on the next deploy and would bypass the sign-off gate. The only server state it
 touches is the queue's own `resolved`/`promoted` bookkeeping. Owner requests bypass the visitor cache
-and daily budget. Rotate the token by changing the env var and redeploying. (See `adr/015` + `adr/017`.)
+and daily budget. Rotate the token by changing the env var and redeploying.
 
 ## Embedding the widget
 

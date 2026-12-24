@@ -1,6 +1,5 @@
-/* qee-face-designer.js — the ONE shared face-design module (Slice Q5, Auflage 4: one source, two
-   verpackungen). Extracted verbatim in behaviour from the old preview.html: a live, dependency-free JS
-   mirror of face/svg.py so geometry edits render instantly. Consumed BOTH by the owner `studio.html`
+/* qee-face-designer.js — the ONE shared face-design module: a live, dependency-free JS
+   mirror of face/svg.py, so geometry edits render instantly. Consumed BOTH by the owner `studio.html`
    (Face tab) and by the fork `qee-playground.html` — the slider/faceSVG logic lives here and nowhere
    else (an anti-drift grep test guards against a second inline copy). The authoritative bake is still
    Python (`thinqee face build-widget`); this is the design loop that writes faces.json. Vanilla only:

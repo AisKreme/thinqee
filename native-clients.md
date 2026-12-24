@@ -30,19 +30,19 @@ If you want fully native UI, build it against the same contract the widgets use:
   `"not in my notes"` (`no_coverage`) is a valid result to surface, not an error to retry around.
   HTTP 429 (`rate_limited`) and 503 (`unavailable`, the model did not answer) carry the same body, with a
   line to show in `answer`.
-  `history` (up to 3 prior `{q,a}` turns, ADR-023) and `context` (free-form app state, ADR-028) are
+  `history` (up to 3 prior `{q,a}` turns) and `context` (free-form app state) are
   optional and used **only to resolve a terse follow-up** into `resolved_question` — never to ground the
   answer; `rewritten` says whether that happened, so a native UI can show an "understood as …" line.
   **Put no personal data in `history`/`context`** — see [`EMBEDDING.md`](EMBEDDING.md).
 - **`faces.json`** — the character spec (a three-channel model: expression · gaze · overlay). A SwiftUI or
   Jetpack Compose renderer reads the same data the web renderer does; the model is deliberately
-  renderer-neutral. See [`BRAND.md`](BRAND.md) and ADR-010.
+  renderer-neutral. See [`BRAND.md`](BRAND.md).
 
 Because the contract is engine-agnostic, a native client written this way can also talk to a different
 backend that satisfies the same response schema.
 
 ## Non-goals
 
-No native SDKs, no React Native / Capacitor / Flutter package in the engine repo — the contract is the SDK
-(ADR-011). Optional JS-bridge hooks (e.g. haptics on a state change) are parked in `post-v1.md`, to be added
+No native SDKs, no React Native / Capacitor / Flutter package in the engine repo — the contract is the SDK.
+Optional JS-bridge hooks (e.g. haptics on a state change) are parked in `post-v1.md`, to be added
 only if a real app asks for them.

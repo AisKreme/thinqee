@@ -8,8 +8,8 @@ and 1.0.0 waits on the first observed real-world fork.
 
 ## [0.10.0rc1] — 2026-12-24 — Ready for a public link
 
-A release candidate. 0.10.0 follows once the first public persona has run on it and the full eval gate has
-passed with the new default model. Until then the numbers in the README are those of 0.9, measured with
+A release candidate. 0.10.0 follows once it has answered real visitors and the full eval gate has passed
+with the new default model. Until then the numbers in the README are those of 0.9, measured with
 the former one. Everything here was tested without a hosted model, against a stand-in.
 
 0.9.2 was installed from scratch, put under load and attacked, and most of what follows is what that
@@ -109,6 +109,8 @@ again instead of crashing. `docs/deploy.md` shows how to use any OpenAI-compatib
 - The images run without root or any other privilege, and Docker checks their health. Phoenix and Caddy
   are pinned.
 - `thinqee init` pins the engine in `requirements.txt`, and its README links to the right repository.
+- The links in the README work on PyPI too. The guides no longer cite planning notes that nobody else can
+  read, and a new workspace links to the engine's guides instead of naming files it does not have.
 - `docker compose up -d api` no longer stops at a `DOMAIN` that only Caddy needs. `THINQEE_MCP=1`
   without the MCP package says so instead of restarting forever.
 

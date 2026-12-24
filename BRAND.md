@@ -42,7 +42,7 @@ exact parameters; this document never re-states numbers:
 
 ## Yours per product (the casting)
 
-- **Accent palette** — set `--qee-accent` / `--qee-bg` / `--qee-pupil` (the Q2 token interface). thinqee's
+- **Accent palette** — set `--qee-accent` / `--qee-bg` / `--qee-pupil` (the token interface). thinqee's
   own widget takes the widget theme; you take yours.
 - **Persona & content** — the knowledge base and voice.
 - **Chip curation**, and **product-specific overlays** — but only ever with a real pipeline trigger. A
