@@ -33,6 +33,10 @@ rate_limited:
 budget_exhausted:
   en: "I've hit today's budget, so I'm serving cached answers only. Try a question someone already asked."
   de: "Ich habe mein Tagesbudget erreicht und liefere nur noch zwischengespeicherte Antworten. Frag etwas, das schon jemand gefragt hat."
+# The model did not answer, or not in time.
+unavailable:
+  en: "I can't think right now. Ask me again in a few minutes."
+  de: "Ich kann gerade nicht nachdenken. Frag mich in ein paar Minuten nochmal."
 
 # The consent follow-up mail (one, then the address is deleted). `{question}`, `{answer_gist}` and
 # `{terminal_url}` are filled in per item; each mail mirrors the asker's own language.

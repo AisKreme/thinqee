@@ -25,6 +25,7 @@ would break body/param detection.
 """
 
 import json as _json
+import logging
 import os
 from typing import Any, Callable
 
@@ -39,7 +40,9 @@ from thinqee.config import Settings, get_settings
 DEFAULT_PRIVACY_NOTE = "Questions may be logged anonymously."  # a service notice, not a voice
 
 # Verdicts that are not an answer to the question but a state of the service. Every other one is a 200.
-_STATUS_FOR_VERDICT = {"rate_limited": 429}
+_STATUS_FOR_VERDICT = {"rate_limited": 429, "unavailable": 503}
+
+_log = logging.getLogger("thinqee")
 
 
 def _csv(name: str, default: list[str]) -> list[str]:
@@ -114,6 +117,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
     from starlette.concurrency import run_in_threadpool
 
+    from thinqee.agents.retry import time_limit
     from thinqee.api.cache import Cache, cache_key
     from thinqee.api.queue import QueueLog
     from thinqee.api.ratelimit import RateLimiter
@@ -145,6 +149,8 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     feedback_limiter = RateLimiter(rate_per_min=5, burst=5)
     singleflight = SingleFlight()
     daily_budget = int(os.environ.get("THINQEE_DAILY_BUDGET", "500"))
+    # Seconds a visitor's question may take in all, however many model calls it needs.
+    answer_timeout = float(os.environ.get("THINQEE_ANSWER_TIMEOUT", "25"))
     # The 429/budget lines are resolved per-request so they can mirror the caller's `lang` (Q9.1).
     mailto = os.environ.get("THINQEE_CONTACT_EMAIL")
     origins = _csv("THINQEE_ALLOWED_ORIGINS", [])
@@ -232,7 +238,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         return xff or (request.client.host if request.client else "unknown")
 
     @app.get("/healthz")
-    def healthz() -> dict:
+    async def healthz() -> dict:  # async: must answer even while every worker thread awaits the model
         return {"status": "ok", "notes": kb.manifest.note_count, "kb": kb.manifest.kb_commit_sha}
 
     @app.get("/api/config", response_model=ConfigResponse)
@@ -252,18 +258,26 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
             privacy_note=os.environ.get("THINQEE_PRIVACY_NOTE", DEFAULT_PRIVACY_NOTE),
         )
 
-    def _budget_spent(req: AskRequest) -> AskResponse:
-        return AskResponse(answer=voice.line("budget_exhausted", kb, lang=req.lang or "en"),
-                           verdict="budget", language=req.lang or "en", resolved_question=req.question)
+    def _notice(req: AskRequest, verdict: str, line: str) -> AskResponse:
+        """A line about the service in place of an answer. Never cached, and nothing was rewritten."""
+        return AskResponse(answer=voice.line(line, kb, lang=req.lang or "en"), verdict=verdict,
+                           language=req.lang or "en", resolved_question=req.question)
 
     async def answer(req: AskRequest, caller: str) -> AskResponse:
         """One question from one caller, through every guard. `/api/ask` and the remote MCP tools both
         end here, so neither of them is a way around the rate limit or the budget."""
+        try:
+            with time_limit(answer_timeout):
+                return await _guarded(req, caller)
+        except Exception as exc:  # noqa: BLE001 — whatever broke, a visitor gets a clean reply
+            # Kind and status only: the message may repeat the question or parts of the request.
+            _log.warning("question not answered: %s %s", type(exc).__name__,
+                         getattr(exc, "status_code", ""))
+            return _notice(req, "unavailable", "unavailable")
+
+    async def _guarded(req: AskRequest, caller: str) -> AskResponse:
         if not limiter.allow(caller):
-            # Rate-limited before any resolution: nothing was rewritten, so resolved == the sent question.
-            return AskResponse(answer=voice.line("rate_limited", kb, lang=req.lang or "en"),
-                               verdict="rate_limited", language=req.lang or "en",
-                               resolved_question=req.question)
+            return _notice(req, "rate_limited", "rate_limited")
 
         # QD1/QD2: resolve a follow-up to a standalone question BEFORE the cache/pipeline, so routing and
         # the cache both see real words. No history AND no context → the pre-QD1 path, byte-identical (no
@@ -274,7 +288,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         if req.history or req.context:
             paid = cache.budget_take(daily_budget)
             if not paid:
-                return _budget_spent(req)
+                return _notice(req, "budget", "budget_exhausted")
             resolved, rewritten = await run_in_threadpool(
                 resolve_fn, req.question, req.history, req.mode, req.context)
 
@@ -297,12 +311,8 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         key_page = _key(resolved, req.mode, req.page, req.context)
 
         async def compute() -> AskResponse:
-            # Re-check both keys inside the single-flight lock (another request may have filled either).
-            again = _lookup(resolved, req.mode, req.page, req.context)
-            if again is not None:
-                return _fin(AskResponse(**again, cached=True))
             if not paid and not cache.budget_take(daily_budget):
-                return _budget_spent(req)
+                return _notice(req, "budget", "budget_exhausted")
             result = await run_in_threadpool(app.state.ask_fn, resolved, req.mode, req.page)
             payload = _result_to_payload(result, kb=kb, base_url=base_url)
             if payload["verdict"] in ("decline", "no_coverage"):
@@ -311,9 +321,11 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
                           contact_email=req.contact_email, rewritten=rewritten)
             cache.set(store_key(payload["lane"], key_page,
                                 _key(resolved, req.mode, None, req.context)), payload)
-            return _fin(AskResponse(**payload, cached=False))
+            return AskResponse(**payload)
 
-        return await singleflight.run(key_page, compute)
+        resp, joined = await singleflight.run(key_page, compute)
+        # A copy: the result is shared, `cached` and the rewrite are about this request alone.
+        return _fin(resp.model_copy(update={"cached": joined and resp.verdict != "budget"}))
 
     @app.post("/api/ask", response_model=AskResponse)
     async def ask(req: AskRequest, request: Request) -> AskResponse | JSONResponse:

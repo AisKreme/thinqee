@@ -6,7 +6,7 @@
    Grep contract: no coordinates/paths here, and no skin words. */
 const QeeCore = (function () {
   const STATE_FOR_VERDICT = { answer: "answered", decline: "declined", no_coverage: "no_coverage",
-    budget: "resting", rate_limited: "resting" };
+    budget: "resting", rate_limited: "resting", unavailable: "error" };
 
   const protocol = {
     async config() {

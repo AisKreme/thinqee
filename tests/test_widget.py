@@ -554,3 +554,13 @@ def test_qd1b_understood_string_is_a_builtin_ui_key() -> None:
 
     assert "understood" in voice.UI_KEYS
     assert voice.UI_STRINGS["en"]["understood"] and voice.UI_STRINGS["de"]["understood"]
+
+
+def test_every_verdict_the_api_can_send_has_a_face() -> None:
+    """An unmapped verdict falls back to the `answered` smile, which is the wrong face for bad news."""
+    from thinqee.agents.schemas import Verdict
+    from thinqee.api.app import _STATUS_FOR_VERDICT
+
+    start = CORE.index("STATE_FOR_VERDICT = {")
+    mapped = set(re.findall(r"(\w+):", CORE[start:CORE.index("}", start)]))
+    assert {*Verdict.ALL, "budget", *_STATUS_FOR_VERDICT} <= mapped

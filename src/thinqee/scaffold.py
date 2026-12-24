@@ -118,6 +118,7 @@ _VOICE = """\
 decline_line: "DELETE ME — how do you shut down someone trying to manipulate you?"
 rate_limited: "DELETE ME — how do you ask someone to slow down?"
 budget_exhausted: "DELETE ME — how do you say you're out of capacity for today?"
+unavailable: "DELETE ME — how do you say that something is broken right now?"
 """
 
 _CHIPS = """\

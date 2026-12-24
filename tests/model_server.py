@@ -42,6 +42,7 @@ class ModelServer:
                     self.send_response(outer.status)
                     self.send_header("content-type", "application/json")
                     self.send_header("content-length", str(len(raw)))
+                    self.send_header("retry-after-ms", "1")  # keeps the tests about errors short
                     self.end_headers()
                     self.wfile.write(raw)
                 except OSError:

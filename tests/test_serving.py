@@ -9,6 +9,7 @@ import asyncio
 import os
 import subprocess
 import sys
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -17,6 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from model_server import ANSWER, ModelServer
+from thinqee import voice
 from thinqee.api.app import create_app
 from thinqee.config import get_settings
 from thinqee.kb.loader import load_kb
@@ -113,3 +115,84 @@ def test_a_follow_up_costs_one_question_not_two(serve) -> None:
     follow_up = {"question": "Why?", "history": [{"q": "Do you timebox retros?", "a": "Yes."}]}
     assert client.post("/api/ask", json=follow_up).json()["verdict"] == "answer"
     assert client.post("/api/ask", json={"question": "Anything else?"}).json()["verdict"] == "budget"
+
+
+# --- a slow or broken model -------------------------------------------------------------------
+
+
+def test_a_model_that_hangs_ends_in_a_clean_503(serve, model) -> None:
+    model.delay = 5
+    app = serve(THINQEE_ANSWER_TIMEOUT=0.4)
+    started = time.monotonic()
+    [reply] = ask_all(app, ["How do retros work?"])
+    assert time.monotonic() - started < 2
+    assert (reply["status"], reply["verdict"]) == (503, "unavailable")
+    assert reply["answer"] == voice.line("unavailable", load_kb(FIXTURE), lang="en")
+
+
+def test_a_model_that_fails_ends_in_a_clean_503_and_a_discreet_log(serve, model, caplog) -> None:
+    model.status = 401
+    [reply] = ask_all(serve(AI_API_KEY="sk-secret"), ["How does Jane Doe run retros?"])
+    assert (reply["status"], reply["verdict"]) == (503, "unavailable")
+    logged = "\n".join(r.getMessage() for r in caplog.records if r.name == "thinqee")
+    assert "401" in logged  # enough for the owner to see that the key is wrong
+    assert "Jane Doe" not in logged and "sk-secret" not in logged
+
+
+def test_a_visitor_waits_out_a_rate_limit_once(serve, model, monkeypatch) -> None:
+    """The provider is busy. Asking again and again would only keep it busy and the visitor waiting."""
+    from thinqee.agents import retry
+
+    monkeypatch.setattr(retry, "BASE_DELAY", 0.01)
+    model.status = 429
+    [reply] = ask_all(serve(), ["How do retros work?"])
+    assert (reply["status"], reply["verdict"]) == (503, "unavailable")
+    assert len(model.requests) <= 2 * 3  # the provider's own client tries three times per call
+
+
+def test_the_same_question_asked_at_once_fails_once(serve, model) -> None:
+    """Five people tap the same suggestion while the model hangs. One attempt, one share of the
+    budget, and nobody queues behind the others for a second and third time limit."""
+    model.delay = 5
+    app = serve(THINQEE_ANSWER_TIMEOUT=0.4)
+    started = time.monotonic()
+    replies = ask_all(app, ["How do retros work?"] * 5)
+    assert [r["status"] for r in replies] == [503] * 5
+    assert time.monotonic() - started < 2
+    assert len(model.requests) == 1
+    assert app.state.cache.budget_count() == 1
+
+
+def test_a_visitor_who_leaves_does_not_take_the_answer_along(serve, model) -> None:
+    model.delay = 0.2
+    app = serve()
+
+    async def go() -> dict:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+            first, second = (asyncio.create_task(
+                client.post("/api/ask", json={"question": "How do retros work?"})) for _ in range(2))
+            await asyncio.sleep(0.1)
+            first.cancel()
+            return (await second).json()
+
+    assert asyncio.run(go())["verdict"] == "answer"
+    assert len(model.requests) == 2  # one gatekeeper call, one answer
+
+
+def test_the_health_check_answers_while_every_worker_waits_for_the_model(serve, model) -> None:
+    """A platform restarts a container whose health check hangs, and with it every open question."""
+    model.delay = 5
+    app = serve(THINQEE_ANSWER_TIMEOUT=1.5)
+
+    async def go() -> float:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+            asking = [asyncio.create_task(client.post("/api/ask", json={"question": f"Question {i}?"}))
+                      for i in range(60)]
+            await asyncio.sleep(0.5)
+            started = time.monotonic()
+            assert (await client.get("/healthz")).status_code == 200
+            took = time.monotonic() - started
+            await asyncio.gather(*asking)
+            return took
+
+    assert asyncio.run(go()) < 0.5

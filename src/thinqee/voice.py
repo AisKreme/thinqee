@@ -54,6 +54,7 @@ NEUTRAL: dict[str, str] = {
     "decline_private": "That is a private matter, not something in the signed notes.",
     "rate_limited": "Too many requests. Please wait a moment and ask again.",
     "budget_exhausted": "The daily budget is spent. Only cached answers are available right now.",
+    "unavailable": "Answers are not available right now. Please try again later.",
     "followup_subject": "Your question is answered now",
     "followup_body": (
         "You asked: {question}\n\nThat is written down now:\n{answer_gist}\n\n"
@@ -68,6 +69,7 @@ _ENV_VAR: dict[str, str] = {
     "decline_private": "THINQEE_DECLINE_PRIVATE",
     "rate_limited": "THINQEE_RATE_LIMIT_MSG",
     "budget_exhausted": "THINQEE_BUDGET_MSG",
+    "unavailable": "THINQEE_UNAVAILABLE_MSG",
     "followup_subject": "THINQEE_FOLLOWUP_SUBJECT",
     "followup_body": "THINQEE_FOLLOWUP_BODY",
 }
