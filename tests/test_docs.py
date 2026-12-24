@@ -20,7 +20,8 @@ GUIDES = ("README.md", "EMBEDDING.md", "BRAND.md", "SECURITY.md", "CONTRIBUTING.
 UNPUBLISHED = re.compile(r"\bADR-\d+|\badr/\d+|\bQD?\d+(?:\.\d+)?\b|\b[Aa]xiom \d|\bSlice \w|masterplan"
                          r"|architecture\.md")
 SETTING = re.compile(r"\b(?:(?:THINQEE|AI|SMTP|OTEL|PHOENIX)_[A-Z_]*[A-Z]|PERSONA_NAME|PROMPT_VERSION)\b")
-OWN_FILE = re.compile(r"https://github\.com/AisKreme/thinqee/(?:blob|tree)/main/([\w./-]*[\w/])")
+OWN_FILE = re.compile(r"https://(?:github\.com/AisKreme/thinqee/(?:blob|tree)|raw\.githubusercontent\.com/AisKreme/thinqee)"
+                      r"/main/([\w./-]*[\w/])")
 
 
 @pytest.fixture

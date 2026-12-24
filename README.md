@@ -20,6 +20,12 @@ you configure (any provider, or a local keyless one).
 *Status: beta. The engine is complete and live-tested, but the API may still move before 1.0.
 Maintained by one person, at a sustainable pace.*
 
+<img src="https://raw.githubusercontent.com/AisKreme/thinqee/main/assets/widget.png" width="867" alt="The two forms of the widget. A dark terminal panel says why there is no vector database and names the note it read. A light corner chat says what thinqee costs, and declines to say what its maintainer earns." />
+
+*The two forms of the widget, the corner chat in colours of its own. A model with 4 billion parameters on a laptop
+answers from the notes in [`examples/qee`](https://github.com/AisKreme/thinqee/tree/main/examples/qee). The refusal
+is a sentence from those notes, word for word.*
+
 ## Get started — your own answering persona in ten minutes
 
 One path, one default. The default model backend is a **local, keyless** OpenAI-compatible endpoint
