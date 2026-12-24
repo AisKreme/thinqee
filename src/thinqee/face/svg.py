@@ -351,8 +351,8 @@ def widget_spec(faces: Faces | None = None) -> dict:
         "rMax": e.w * faces.geometry.pupil.r_max_ratio,
         "reach": REACH,
         "blinkMs": list(faces.geometry.pupil.blink_ms),
-        "blinkDur": faces.overlays.blink.get("ms", 120),
-        "winkDur": faces.overlays.wink.get("ms", 250),
+        "blinkDur": faces.overlays.blink.ms,
+        "winkDur": faces.overlays.wink.ms,
         "trackStates": list(_TRACK_STATES),
     }
 

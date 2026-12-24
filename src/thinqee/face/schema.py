@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from thinqee.text import VisitorText, printable
 
 # The canonical states + the two overlays. Fixed vocabulary — a persona re-skins, never renames.
 # `attention` ("ich hätte da etwas") is generic and curated-source-triggered (Q1 addendum); it lives
@@ -58,12 +60,13 @@ _Name = Annotated[str, _only(NAME, "letters, digits and dashes")]
 _Colour = Annotated[str, _only(COLOUR, "a colour such as #e8873c")]
 _Path = Annotated[str, _only(PATH, "the commands and numbers of an SVG path")]
 _Shapes = Annotated[str, _only(SHAPES, "plain SVG shapes")]
+_Kaomoji = VisitorText | list[VisitorText]  # a terminal would obey a control character in it
 
 
 class Meta(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: int
-    character: str
+    character: VisitorText
     grid: tuple[int, int]
 
 
@@ -151,10 +154,22 @@ class Expression(BaseModel):
         return self
 
 
+class Blink(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ms: int = 120
+
+
+class Wink(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ms: int = 250
+    lid: Literal["left", "right"] = "right"
+    brow: Literal["left", "right", "both"] | None = "left"
+
+
 class Overlays(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    blink: dict = Field(default_factory=dict)
-    wink: dict = Field(default_factory=dict)
+    blink: Blink = Blink()
+    wink: Wink = Wink()
 
 
 class Cli(BaseModel):
@@ -165,7 +180,8 @@ class Cli(BaseModel):
     """
 
     model_config = ConfigDict(extra="allow")
-    ascii_fallback: dict
+    __pydantic_extra__: dict[str, _Kaomoji] = Field(init=False)
+    ascii_fallback: dict[str, _Kaomoji]
 
 
 class Faces(BaseModel):
@@ -251,4 +267,4 @@ def load_faces(path: str | Path | None = None, *, kb_path: str | Path | None = N
     except ValidationError as exc:
         problems = "; ".join(f"{'.'.join(map(str, error['loc']))}: {error['msg']}".lstrip(": ")
                              for error in exc.errors()[:3])
-        raise ConfigError(f"The face {resolved} is not valid. {problems}") from exc
+        raise ConfigError(printable(f"The face {resolved} is not valid. {problems}")) from exc

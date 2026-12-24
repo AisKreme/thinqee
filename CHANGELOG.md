@@ -175,8 +175,8 @@ what an older version stored. Every script and every emoji stays as it was typed
 - `drafted_by` names the model that wrote the draft, also with `AI_MODEL_INTERVIEWER`.
 - `---` inside a line of the frontmatter no longer ends it.
 - `faces.json` went into the widget unread. A face made by somebody else could bring a script along, and it
-  ran on every page with the widget and in the studio, where the owner is signed in. A face is colours, path
-  data and plain SVG shapes now, and the studio checks a file before it shows it.
+  ran on every page with the widget and in the studio, where the owner is signed in. Every field is checked
+  now: a face is numbers, colours, path data and plain SVG shapes. The studio checks a file before it shows it.
 
 ### What is stored, and for how long
 

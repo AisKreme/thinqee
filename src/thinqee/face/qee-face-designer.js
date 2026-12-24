@@ -32,6 +32,7 @@
     Object.entries(hats).forEach(([k, v]) => isShapes(v) || bad(`hats.${k} is more than plain shapes`));
     STATES.forEach((s) => (F.expressions[s] && F.cli[s]) || bad(`the expression ${s} is missing`));
     SLIDERS.forEach(([label, path]) => Number.isFinite(getPath(F, path)) || bad(`${label} is no number`));
+    ["blink", "wink"].forEach((k) => Number.isFinite(F.overlays[k].ms) || bad(`overlays.${k}.ms is no number`));
     STATES.forEach((s) => faceSVG(F, s, [0, 0], [0, 0], null, null));
   }
   const esc = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);

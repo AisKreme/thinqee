@@ -83,17 +83,23 @@ def widget_block(faces: Faces | None = None) -> str:
     """The injected face block: SVG + scoped CSS + the #qee-spec gaze data. No renderer — the core mounts."""
     faces = faces if faces is not None else load_faces()
     svg, css = render_widget_svg(faces)
-    spec = json.dumps(widget_spec(faces), separators=(",", ":"))
+    spec = json.dumps(widget_spec(faces), separators=(",", ":")).replace("<", "\\u003c")
     return (f'<span class="qee-face">{svg}</span>'
             f"<style>{css}</style>"
             f'<script type="application/json" id="qee-spec">{spec}</script>')
+
+
+def _in_template(html: str) -> str:
+    """``html`` as it has to be written inside the template literal that holds it in the skins. The schema lets
+    nothing through that needs this. It is here for the day somebody adds a field and forgets."""
+    return html.replace("\\", "\\\\").replace("`", "\\`").replace("${", "\\${")
 
 
 def build_bundle(faces: Faces | None = None) -> str:
     """Assemble the served bundle: the core + both skins (each with the face block injected), wrapped in
     one IIFE. Each skin carries its own double-registration guard (safe to include twice). The face block
     is injected into every skin from the ONE builder — no second SVG path."""
-    block = widget_block(faces)
+    block = _in_template(widget_block(faces))
     core = _strip_js(CORE_JS.read_text(encoding="utf-8"))
     terminal = _strip_js(_inject(TERMINAL_JS.read_text(encoding="utf-8"), block))
     chat = _strip_js(_inject(CHAT_JS.read_text(encoding="utf-8"), block))
