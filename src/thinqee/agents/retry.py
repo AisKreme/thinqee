@@ -1,7 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Backoff for provider rate limits (HTTP 429).
+"""Where every model call goes through: one event loop, and backoff for provider rate limits.
 
-Every hosted provider throttles requests per second, free tier or not. A single question never
+**One event loop.** A model's HTTP client keeps its connections tied to the event loop that opened
+them. pydantic-ai's own ``run_sync`` uses one loop per calling thread, so with several questions at
+once a thread was handed a connection that belonged to another thread's loop, and that question
+failed or never came back. All calls therefore share one loop in a thread of its own.
+
+**Backoff (HTTP 429).** Every hosted provider throttles requests per second, free tier or not. A single question never
 trips it; a burst does — the eval gate grades dozens of items back to back, each costing a
 Gatekeeper call, an Answerer call and two Judge calls. Unretried, the first 429 aborts the run,
 which turns a *slow* gate into a *broken* one and takes the CI eval job with it.
@@ -14,7 +19,9 @@ wrapper covers all of them.
 
 from __future__ import annotations
 
+import asyncio
 import random
+import threading
 import time
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -31,6 +38,24 @@ MAX_DELAY = 60.0
 # would resolve to ``Agent[object, str]`` and make every typed call site red.
 _OutputT = TypeVar("_OutputT")
 
+_loop: asyncio.AbstractEventLoop | None = None
+_loop_guard = threading.Lock()
+
+
+def _model_loop() -> asyncio.AbstractEventLoop:
+    """The loop all model calls share, started on first use (see the module docstring)."""
+    global _loop
+    with _loop_guard:
+        if _loop is None:
+            import pydantic_ai
+
+            # Its first run greets a terminal with a banner, and that banner checks for updates online.
+            # The engine promises to call the configured endpoint and nothing else.
+            pydantic_ai.BANNER_ENABLED = False
+            _loop = asyncio.new_event_loop()
+            threading.Thread(target=_loop.run_forever, daemon=True, name="thinqee-model").start()
+        return _loop
+
 
 def run_sync(
     agent: "Agent[Any, _OutputT]", prompt: str, *, max_attempts: int = MAX_ATTEMPTS
@@ -41,7 +66,7 @@ def run_sync(
 
     for attempt in range(max_attempts):
         try:
-            return agent.run_sync(prompt)
+            return asyncio.run_coroutine_threadsafe(agent.run(prompt), _model_loop()).result()
         except ModelHTTPError as exc:
             if exc.status_code != RATE_LIMIT_STATUS or attempt == max_attempts - 1:
                 raise
