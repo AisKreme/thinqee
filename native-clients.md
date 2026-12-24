@@ -34,6 +34,8 @@ If you want fully native UI, build it against the same contract the widgets use:
   optional and used **only to resolve a terse follow-up** into `resolved_question` — never to ground the
   answer; `rewritten` says whether that happened, so a native UI can show an "understood as …" line.
   **Put no personal data in `history`/`context`** — see [`EMBEDDING.md`](EMBEDDING.md).
+  `contact_email` is optional too: one address of a visitor who asked to hear when a question the notes
+  cannot answer yet has an answer. Say so next to the field, and see [`docs/deploy.md`](docs/deploy.md).
 - **`faces.json`** — the character spec (a three-channel model: expression · gaze · overlay). A SwiftUI or
   Jetpack Compose renderer reads the same data the web renderer does; the model is deliberately
   renderer-neutral. See [`BRAND.md`](BRAND.md).

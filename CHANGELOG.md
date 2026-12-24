@@ -117,6 +117,15 @@ With an older Typer, such a traceback also printed the local variables, among th
 have posted one anywhere, replace that key. No traceback shows local variables now, and the settings no
 longer print the key.
 
+### Mail that is really sent
+
+- `thinqee queue followup` without a mail server reported its mails as sent and deleted the addresses for
+  it. `queue digest --email` reported a mail too. Both now say what is missing, and the address is kept. It
+  is also kept when the notes still have no answer or the mail server refuses.
+- The certificate of the mail server is checked. Before, anyone between the two could read the password.
+  Port 465 works, and a server that never answers no longer hangs the command.
+- You see the whole mail before you agree to it. The settings are in [`docs/deploy.md`](docs/deploy.md).
+
 ### Packages and containers
 
 - Every lower bound in `pyproject.toml` is the oldest version that has no known vulnerability and passes

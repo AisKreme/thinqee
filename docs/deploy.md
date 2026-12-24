@@ -150,6 +150,32 @@ thinqee queue prune --resolved-days 30    # tighten it; put the number you choos
 Follow-up email addresses are never kept past their single send (`mark_dispatched` deletes the address,
 keeping only a timestamp). Whatever retention you promise in the privacy annex, enforce it here.
 
+## Answering a visitor by mail
+
+A question your notes cannot answer may come with an email address, so that the visitor hears once when
+there is an answer. The finished widget has no field for it. A client of your own sends the address as
+`contact_email`, together with the question. When the note is signed and deployed, run the follow-up where
+the queue is:
+
+```bash
+docker compose exec api thinqee queue followup
+```
+
+It shows you every mail and sends it after your yes. The address is deleted with the send. Without a mail
+server, or when the notes still have no answer, nothing is sent and the address is kept. In `.env`:
+
+```
+SMTP_HOST=smtp.your-provider.eu
+SMTP_PORT=587                                  # or 465; encrypted either way, and the certificate is checked
+SMTP_USER=...
+SMTP_PASSWORD=...
+SMTP_FROM=you@your-site.eu                     # default: SMTP_USER
+THINQEE_TERMINAL_URL=https://your-site.eu/ask  # the page with your widget; the mail links to it
+```
+
+The wording is yours: `followup_subject` and `followup_body` in `knowledge/voice.yaml`.
+`thinqee queue digest --email` uses the same mail server and writes to `THINQEE_CONTACT_EMAIL`.
+
 ## Behind another proxy or your own backend
 
 The rate limit counts per visitor, so the server has to know which address is the visitor's. The compose

@@ -5,6 +5,7 @@ All mocked, no network (Slice 5.8). The dispatch test proves the address is dele
 
 from __future__ import annotations
 
+import functools
 import sqlite3
 import time
 from pathlib import Path
@@ -19,7 +20,7 @@ from thinqee.api.queue import QueueLog
 from thinqee.kb.loader import load_kb
 from thinqee.learning.digest import build_digest, render_digest, summarize
 from thinqee.learning.evals import append_eval_candidate
-from thinqee.learning.mailer import ConsoleMailer, dispatch_followups
+from thinqee.learning.mailer import ConsoleMailer, dispatch_followups, get_mailer
 
 FIXTURE = Path(__file__).resolve().parents[1] / "examples" / "qee"
 
@@ -52,6 +53,53 @@ def test_dispatch_sends_once_then_deletes_address(tmp_path) -> None:
     assert q.awaiting_dispatch() == []
     row = q.all()[0]
     assert row["contact_email"] is None and row["email_sent_at"] is not None
+
+
+def test_a_question_without_an_answer_yet_gets_no_mail(tmp_path) -> None:
+    """The note may still be unsigned. "Your question is answered now: that isn't in my notes" would use up
+    the one mail the visitor agreed to."""
+    q = QueueLog(tmp_path / "q.db")
+    q.resolve(q.log("when free?", "no_coverage", "logistics", contact_email="asker@example.com"), "x.md")
+    mailer = ConsoleMailer()
+    assert dispatch_followups(q, mailer, terminal_url="https://t", answer_gist_for=lambda _i: None) == 0
+    assert not mailer.sent and q.awaiting_dispatch()
+
+
+@pytest.mark.parametrize(("port", "kind"), [("587", "SMTP"), ("465", "SMTP_SSL")])
+def test_mail_goes_only_to_a_server_that_can_prove_its_name(monkeypatch, port, kind) -> None:
+    """Without a context, `starttls` accepts any certificate, and whoever sits in between reads the
+    password. Port 465 speaks TLS from the first byte, so it never answered at all."""
+    import smtplib
+    import ssl
+
+    used: dict = {}
+
+    class Server:
+        def __init__(self, host, port, *, timeout=None, context=None, name="") -> None:
+            used.update(kind=name, timeout=timeout, context=context)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc) -> None: ...
+
+        def starttls(self, *, context=None) -> None:
+            used["context"] = context
+
+        def login(self, user, password) -> None:
+            assert used["context"], "the password must not leave before the connection is safe"
+
+        def send_message(self, message) -> None:
+            used["to"] = message["To"]
+
+    for name in ("SMTP", "SMTP_SSL"):
+        monkeypatch.setattr(smtplib, name, functools.partial(Server, name=name))
+    for name, value in {"HOST": "mail.example.org", "PORT": port, "USER": "u", "PASSWORD": "p"}.items():
+        monkeypatch.setenv(f"SMTP_{name}", value)
+    get_mailer().send("asker@example.org", "subject", "body")
+    assert (used["kind"], used["to"]) == (kind, "asker@example.org")
+    assert used["context"].verify_mode is ssl.CERT_REQUIRED and used["context"].check_hostname
+    assert used["timeout"]
 
 
 def test_prune_expires_old_items(tmp_path) -> None:

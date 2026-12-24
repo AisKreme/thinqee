@@ -845,25 +845,35 @@ def followup(
         console.print("[green]No consent follow-ups pending.[/green]")
         return
 
-    terminal_url = url or os.environ.get("THINQEE_TERMINAL_URL", "")
+    terminal_url = url or os.environ.get("THINQEE_TERMINAL_URL")
+    if not terminal_url:
+        raise ConfigError("No mail was sent: it links to the page where people can ask. Name that page with "
+                          "--url or THINQEE_TERMINAL_URL.")
+    mailer = get_mailer()
     kb = load_kb(settings.kb_path, persona_name=settings.persona_name,
                  prompt_version=settings.prompt_version)
     model = _load_model_or_exit(settings)
     from thinqee.agents.pipeline import ask as run_pipeline
 
-    def gist(item: dict) -> str:
+    def gist(item: dict) -> str | None:
         r = run_pipeline(item["question_text"], kb, model, override_dir=settings.prompts_dir)
+        if r.verdict != "answer":  # the note may still be waiting for its signature or the redeploy
+            console.print(f"[yellow]#{item['id']} has no answer in the notes yet, so it gets no mail.[/yellow]")
+            return None
         return r.answer[:280]
 
-    def confirm(item: dict) -> bool:
-        return yes or typer.confirm(
-            f"Send follow-up to {item['contact_email']} re: {item['question_text'][:50]!r}?",
-            default=False,
-        )
+    def confirm(item: dict, subject: str, body: str) -> bool:
+        if yes:
+            return True
+        console.print(Panel(escape(body), title=escape(subject), title_align="left"))
+        return typer.confirm(f"Send this to {item['contact_email']}?", default=False)
 
-    sent = dispatch_followups(q, get_mailer(), terminal_url=terminal_url,
+    sent = dispatch_followups(q, mailer, terminal_url=terminal_url,
                               answer_gist_for=gist, confirm=confirm, kb=kb)
-    console.print(f"[green]sent[/green] {sent} follow-up(s); the addresses were deleted (§11).")
+    if sent:
+        console.print(f"[green]sent[/green] {sent} follow-up(s); the addresses were deleted.")
+    else:
+        console.print("No follow-up was sent; the addresses are kept.")
 
 
 face_app = typer.Typer(help="Qee — the face. Design your own, or export the identity assets.",

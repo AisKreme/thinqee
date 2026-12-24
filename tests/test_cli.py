@@ -524,6 +524,63 @@ def test_digest_email_without_address_warns_not_silent(tmp_path) -> None:
     assert "THINQEE_CONTACT_EMAIL" in r.output               # tells you why nothing was sent
 
 
+@pytest.fixture
+def awaiting_mail(monkeypatch, tmp_path):
+    """One resolved question whose asker agreed to a mail. Yields the queue."""
+    from thinqee.api.queue import QueueLog
+
+    _fake_pipeline(monkeypatch)
+    for name, value in {**READY, "THINQEE_DATA_DIR": str(tmp_path)}.items():
+        monkeypatch.setenv(name, value)
+    for name in ("SMTP_HOST", "THINQEE_TERMINAL_URL"):
+        monkeypatch.delenv(name, raising=False)
+    queue = QueueLog(tmp_path / "queue.db")
+    queue.resolve(queue.log("when free?", "no_coverage", "logistics", contact_email="a@example.org"), "x.md")
+    return queue
+
+
+FOLLOWUP = ["queue", "followup", "--yes", "--kb", "examples/qee"]
+
+
+@pytest.mark.parametrize(("command", "missing"), [
+    ([*FOLLOWUP, "--url", "https://t"], "SMTP_HOST"), (FOLLOWUP, "--url"),
+    (["queue", "digest", "--no-cluster", "--email", "--kb", "examples/qee"], "SMTP_HOST"),
+])
+def test_no_mail_is_reported_that_was_never_sent(awaiting_mail, monkeypatch, command, missing) -> None:
+    """Without a mail server both commands reported success, and `followup` deleted the address for it."""
+    monkeypatch.setenv("THINQEE_CONTACT_EMAIL", "owner@example.org")
+    r = runner.invoke(app, command)
+    assert r.exit_code == 1 and "No mail was sent" in r.output and missing in r.output
+    assert awaiting_mail.awaiting_dispatch(), "the address is still needed"
+
+
+def test_the_owner_reads_the_mail_before_it_goes_out(awaiting_mail, monkeypatch) -> None:
+    from thinqee.learning.mailer import SMTPMailer
+
+    gone: list = []
+    monkeypatch.setenv("SMTP_HOST", "mail.example.org")
+    monkeypatch.setattr(SMTPMailer, "send", lambda self, *mail: gone.append(mail))
+    command = [part for part in FOLLOWUP if part != "--yes"]
+    declined = runner.invoke(app, [*command, "--url", "https://t"], input="n\n")
+    assert "from the notes." in declined.output and "a@example.org" in declined.output
+    assert not gone and awaiting_mail.awaiting_dispatch()
+    runner.invoke(app, [*command, "--url", "https://t"], input="y\n")
+    assert len(gone) == 1 and not awaiting_mail.awaiting_dispatch()
+
+
+def test_a_mail_server_that_refuses_keeps_the_address(awaiting_mail, monkeypatch) -> None:
+    import smtplib
+
+    def refuse(*args, **kwargs) -> None:
+        raise smtplib.SMTPAuthenticationError(535, b"wrong password")
+
+    monkeypatch.setenv("SMTP_HOST", "mail.example.org")
+    monkeypatch.setattr(smtplib, "SMTP", refuse)
+    r = runner.invoke(app, [*FOLLOWUP, "--url", "https://t"])
+    assert r.exit_code == 1 and isinstance(r.exception, SystemExit), r.exception
+    assert "wrong password" in r.output.replace("\n", " ") and awaiting_mail.awaiting_dispatch()
+
+
 # --- Q12: the surface a newcomer actually meets ------------------------------------------------
 
 def test_help_groups_the_commands_and_the_dead_ones_are_gone() -> None:
@@ -633,11 +690,12 @@ def workspace(tmp_path, monkeypatch) -> Path:
 @pytest.mark.parametrize("command", [
     ["ask", "x"], ["serve"], ["eval"], ["eval", "--self-test"], ["mcp"], ["add", "https://example.org"],
     ["synthesize", "x"], ["interview", "--gap", "x"], ["queue", "review", "--id", "1"],
-    ["queue", "followup", "--yes"],
+    ["queue", "followup", "--yes", "--url", "https://example.org"],
 ])
-def test_every_command_explains_a_broken_note(workspace, command) -> None:
+def test_every_command_explains_a_broken_note(workspace, monkeypatch, command) -> None:
     from thinqee.api.queue import QueueLog
 
+    monkeypatch.setenv("SMTP_HOST", "mail.example.org")
     queue = QueueLog(workspace.parent / "data" / "queue.db")
     queue.log("open", "no_coverage", "craft")
     queue.resolve(queue.log("answered", "no_coverage", "craft", contact_email="a@example.org"), "x.md")
