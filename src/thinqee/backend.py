@@ -18,7 +18,7 @@ downloads or installs a model — it only constructs a client for a configured e
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from thinqee.config import PROVIDER_ENV, ConfigError, Settings
 
@@ -51,10 +51,11 @@ def build_model(settings: Settings) -> "Model":
         if settings.api_key and prefix in PROVIDER_ENV and not os.environ.get(PROVIDER_ENV[prefix]):
             from pydantic_ai.providers import infer_provider_class
 
-            return infer_model(
-                settings.model,
-                lambda name: infer_provider_class(name)(api_key=settings.api_key),
-            )
+            def provider(name: str) -> Any:
+                provider_class: Any = infer_provider_class(name)  # each one takes its own arguments
+                return provider_class(api_key=settings.api_key)
+
+            return infer_model(settings.model, provider)
         return infer_model(settings.model)
     except ImportError as exc:
         # A provider whose optional dependency isn't installed.
