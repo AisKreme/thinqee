@@ -33,6 +33,7 @@ turned up.
 - **`THINQEE_DAILY_BUDGET`** counts the questions that may reach the model, answered or not.
 - **`THINQEE_TRUST_PROXY`** is the number of proxies in front of the server. For one proxy that is `1`,
   as before.
+- **`THINQEE_OWNER_TOKEN`** needs at least 32 characters, or the server does not start.
 - **The answer cache** starts empty, because its keys are made differently. `PROMPT_VERSION` is no longer
   needed.
 
@@ -72,8 +73,11 @@ never the question. Evals and the command line keep their patience.
 - A request body is limited to 1 MB. It used to be read whole before any other limit applied.
 - A failure that nobody waits for any more stays out of the log too, instead of being printed by Python
   with the question in it.
-- `THINQEE_OWNER_TOKEN` with anything but ASCII characters in it stops the start with an explanation. It
-  used to lock the owner out.
+- `THINQEE_OWNER_TOKEN` needs 32 random characters, as `SECURITY.md` always said. It is the only lock there
+  is, so the server stops with an explanation when it is shorter. It also stops for anything but ASCII
+  characters, which used to lock the owner out. `thinqee doctor` reports both.
+- No website can put the login page, the console or the studio into a frame. `THINQEE_ALLOWED_ORIGINS` used
+  to allow that, though it is meant for the widget. The login page and the console run their own script only.
 - `AI_API_KEY` is handed to the provider and no longer copied into the environment, where every child
   process inherited it. The start-up banner of pydantic-ai is off: it looks for updates online.
 

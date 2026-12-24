@@ -10,11 +10,12 @@ There are deliberately NO identity columns — no IP, no user agent, no fingerpr
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import time
 from pathlib import Path
 
-from thinqee.text import printable
+from thinqee.text import ONE_ADDRESS, printable
 
 _COLS = [
     "id", "question_text", "verdict", "lane", "contact_email",
@@ -127,8 +128,9 @@ class QueueLog:
                 f"SELECT {', '.join(_COLS)} FROM queue WHERE {where} ORDER BY created_at DESC",
                 params,
             ).fetchall()
-        # Cleaned again on the way out: an older version stored questions the way they came in.
-        return [{**dict(r), "question_text": printable(r["question_text"])} for r in rows]
+        # Cleaned again on the way out: an older version stored both the way they came in.
+        return [{**dict(r), "question_text": printable(r["question_text"]),
+                 "contact_email": r["contact_email"] and printable(r["contact_email"])} for r in rows]
 
     def pending(self) -> list[dict]:
         return self._rows("resolved_at IS NULL")
@@ -144,10 +146,10 @@ class QueueLog:
             )
 
     def awaiting_dispatch(self) -> list[dict]:
-        """Resolved items that carry a consent email and haven't had their follow-up sent."""
-        return self._rows(
-            "resolved_at IS NOT NULL AND contact_email IS NOT NULL AND email_sent_at IS NULL"
-        )
+        """Resolved items that carry a consent email and haven't had their follow-up sent. An older version
+        stored whatever came in, and a list of addresses is nobody's consent."""
+        rows = self._rows("resolved_at IS NOT NULL AND contact_email IS NOT NULL AND email_sent_at IS NULL")
+        return [row for row in rows if re.fullmatch(ONE_ADDRESS, row["contact_email"])]
 
     def mark_dispatched(self, item_id: int) -> None:
         """Record the send as a boolean+timestamp and DELETE the address (§11: one mail, then gone)."""

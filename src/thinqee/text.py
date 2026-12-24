@@ -3,25 +3,28 @@
 
 from __future__ import annotations
 
-import unicodedata
+import re
 from typing import Annotated, Any
 
 from pydantic import BeforeValidator
 
-# Line breaks, and the joiners and marks that Persian, Hindi, Arabic, Hebrew and family emoji are written with.
-_NEEDED = "\n\t\u200c\u200d\u200e\u200f"
-_UNSEEN = ("Cc", "Cf", "Cs")  # control characters, format characters, half characters
+# One address and nothing around it. A mail server sends to everybody it finds in the header.
+ONE_ADDRESS = r'^[^\s@,;:<>()\[\]\\"]+@[^\s@,;:<>()\[\]\\"]+\.[^\s@,;:<>()\[\]\\"]+$'
+
+# Persian, Hindi, Arabic, Hebrew and emoji are written with these, though never with more than two in a row.
+JOINERS = "\u200c-\u200f\ufe0e\ufe0f"
+_UNSEEN = re.compile(
+    "[\x00-\x08\x0b-\x1f\x7f-\x9f\ud800-\udfff"  # control characters except tab and line feed, half characters
+    # and what Unicode calls "default ignorable": characters that never show
+    "\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u202a-\u202e\u2060-\u206f\u3164"
+    "\ufe00-\ufe0d\ufeff\uffa0\ufff0-\ufffb\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
+    f"|(?<=[{JOINERS}]{{2}})[{JOINERS}]")
 
 
 def printable(text: str) -> str:
     """``text`` without the characters that act instead of showing. A terminal obeys control characters, a
     direction override turns a line back to front, and tag characters are a message only a model can read."""
-    def shown(c: str) -> str:
-        if c in _NEEDED or unicodedata.category(c) not in _UNSEEN:
-            return c
-        return " " if c.isspace() else ""  # a carriage return still separates two words
-
-    return "".join(map(shown, text))
+    return _UNSEEN.sub(lambda unseen: " " if unseen[0].isspace() else "", text)
 
 
 def _clean(value: Any) -> Any:

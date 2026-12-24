@@ -27,7 +27,7 @@ from thinqee.agents.prompts import load_prompt_text
 from thinqee.agents.schemas import GateResult, Verdict
 from thinqee.kb.models import Lane
 from thinqee.agents import retry as _retry
-from thinqee.text import printable
+from thinqee.text import JOINERS, printable
 
 if TYPE_CHECKING:
     from pydantic_ai.models import Model
@@ -47,7 +47,7 @@ def _normalize(text: str) -> str:
     look-alikes → ASCII), drop what cannot be seen inside a word, collapse whitespace runs. This is not a
     security control — cleverer obfuscation (letter-spacing, base64, other languages) is deliberately
     left to the model Gatekeeper and the grounding boundary, not fought with more regex here."""
-    folded = re.sub(r"[\u200c-\u200f\ufe00-\ufe0f]", "", printable(unicodedata.normalize("NFKC", text)))
+    folded = re.sub(f"[{JOINERS}]", "", printable(unicodedata.normalize("NFKC", text)))
     return re.sub(r"\s+", " ", folded)
 
 

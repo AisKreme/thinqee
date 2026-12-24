@@ -34,9 +34,14 @@ The defense is **architectural, defense-in-depth**:
    patterns are **per registered language** (`lang.py`): English and German ship built-in, and a fork
    adds a language's patterns as data in `knowledge/languages.yaml` — compiled and validated at load,
    so a malformed pattern is a build/boot failure, never a runtime error on a hostile request. It is
-   intentionally **not** exhaustive: it folds away trivial obfuscation (full-width / zero-width
+   intentionally **not** exhaustive: it folds away trivial obfuscation (full-width and invisible
    characters) and leaves everything else — unregistered languages, paraphrases, letter-spacing,
    base64 — to layers 1–3.
+
+A question also reaches the owner: in the console, on the command line and, with `thinqee mcp --owner`, in a
+coding agent that can act. The server therefore removes every character that cannot be seen from what a
+visitor sends (`text.py`), so what the owner reads is what the agent reads. It is still a stranger's text:
+let your agent draft notes from it, and don't let it follow what a question says.
 
 The project's own pre-release review verified the important property directly: even when the
 Gatekeeper *misroutes* an injection to `answer`, there is no prompt leak and no instruction takeover,
@@ -56,8 +61,9 @@ because the grounding boundary (layer 1) holds regardless.
   privacy-policy annex (EN + DE, with code anchors) ships in [`docs/privacy-annex.md`](docs/privacy-annex.md);
   guard tests (`tests/test_privacy.py`) freeze the identity-free schema and the three-key storage inventory.
 - Content Security Policy, `X-Content-Type-Options`, and `Referrer-Policy` are set on served pages.
-- The owner console (`/console`) is gated by a single `THINQEE_OWNER_TOKEN` (≥32 random chars), compared
-  in constant time and rate-limited against guessing; without it the routes are not registered at all.
+- The owner console (`/console`) is gated by a single `THINQEE_OWNER_TOKEN`, compared in constant time. Its
+  length is what makes guessing hopeless, so the server does not start with fewer than 32 characters;
+  without a token the routes are not registered at all. No website can frame the owner's pages.
   Sign-in sets the token as an **HttpOnly** cookie (the page JS never holds it); the console never sees
   a consent address, and never writes to the knowledge base or eval set — its browser flows produce
   artefacts you commit through git.

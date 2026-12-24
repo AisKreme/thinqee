@@ -65,6 +65,16 @@ def test_a_question_without_an_answer_yet_gets_no_mail(tmp_path) -> None:
     assert not mailer.sent and q.awaiting_dispatch()
 
 
+def test_a_list_of_addresses_from_an_older_version_gets_no_mail(tmp_path) -> None:
+    """The server takes one address now, but it used to store whatever came in."""
+    q = QueueLog(tmp_path / "q.db")
+    for address in ("a@example.com, b@example.com", "a@example.com\nBcc: b@example.com", "nobody"):
+        q.resolve(q.log("when free?", "no_coverage", "logistics", contact_email=address), "x.md")
+    mailer = ConsoleMailer()
+    assert dispatch_followups(q, mailer, terminal_url="https://t", answer_gist_for=lambda _i: "gist") == 0
+    assert not mailer.sent
+
+
 @pytest.mark.parametrize(("port", "kind"), [("587", "SMTP"), ("465", "SMTP_SSL")])
 def test_mail_goes_only_to_a_server_that_can_prove_its_name(monkeypatch, port, kind) -> None:
     """Without a context, `starttls` accepts any certificate, and whoever sits in between reads the

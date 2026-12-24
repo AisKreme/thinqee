@@ -9,7 +9,7 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, Field
 
 from thinqee.agents.schemas import Turn
-from thinqee.text import VisitorText
+from thinqee.text import ONE_ADDRESS, VisitorText
 
 MAX_QUESTION_CHARS = 500
 # The visitor's browser may carry a few recent turns for follow-up resolution (QD1). Bounded on
@@ -19,8 +19,6 @@ MAX_HISTORY_TURNS = 3
 # Optional free-form app context an embedder may pass (QD2). Bounded — it is condense input and an
 # injection surface, like history. Client-supplied, ephemeral, identity-free (no PII — see EMBEDDING.md).
 MAX_CONTEXT_CHARS = 1000
-# One address and nothing around it: the owner's mail server sends to whatever stands here.
-_ONE_ADDRESS = r"^[^\s@,;:<>()\[\]\\\"]+@[^\s@,;:<>()\[\]\\\"]+\.[^\s@,;:<>()\[\]\\\"]+$"
 
 # ``de-DE`` is how a browser says it. A persona's lines are kept per language, not per region.
 LanguageCode = Annotated[VisitorText, AfterValidator(lambda tag: re.split("[-_]", tag.lower())[0])]
@@ -34,7 +32,7 @@ class AskRequest(BaseModel):
     # no identity — a single string that nudges retrieval toward the matching site-note.
     page: VisitorText | None = Field(default=None, max_length=512)
     # Opt-in only, for a single follow-up when a note ships (Slice 05). Never required.
-    contact_email: str | None = Field(default=None, max_length=254, pattern=_ONE_ADDRESS)
+    contact_email: VisitorText | None = Field(default=None, max_length=254, pattern=ONE_ADDRESS)
     # Prior turns the browser held (QD1). Empty = a first turn (byte-identical to the pre-QD1 path).
     # Consumed ONLY by the condense step to resolve the follow-up; never a grounding source.
     history: list[Turn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
