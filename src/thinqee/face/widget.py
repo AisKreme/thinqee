@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 
 from thinqee.appshell import SHELL_CSS, studio_header  # the shared navbar, imported downward
-from thinqee.face.schema import Faces, load_faces, resolve_faces_path
+from thinqee.face.schema import Faces, load_faces
 from thinqee.face.svg import render_widget_svg, widget_spec
 
 MARK_BEGIN = "<!-- qee:begin -->"
@@ -130,12 +130,9 @@ def rendered_bundle(faces: Faces | None = None) -> str:
     return build_bundle(faces)
 
 
-def bundle_etag(faces: Faces | None = None) -> str:
-    """ETag over BOTH the resolved faces.json and the bundle — a face change AND a code deploy each bust
-    the browser cache (Q4.0 condition 2)."""
-    faces_bytes = resolve_faces_path().read_bytes()
-    bundle = rendered_bundle(faces).encode("utf-8")
-    return '"' + hashlib.sha256(faces_bytes + bundle).hexdigest()[:16] + '"'
+def bundle_etag(bundle: str) -> str:
+    """A new face and a new version each change the bundle, and with it the browser's copy."""
+    return '"' + hashlib.sha256(bundle.encode("utf-8")).hexdigest()[:16] + '"'
 
 
 def check_widget_sync() -> bool:

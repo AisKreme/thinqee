@@ -43,7 +43,7 @@ def og_card_svg(
         f'{face}'
         f'<text x="600" y="360" text-anchor="middle" fill="{fg}" '
         'font-family="ui-monospace,Menlo,monospace" font-size="34" font-weight="700">'
-        f'{persona}</text>'
+        f'{_esc(persona)}</text>'
         # The Zettel: a 1-px square note holding one signed sentence + a source line.
         f'<rect x="180" y="410" width="840" height="150" fill="none" stroke="{dim}" rx="6"/>'
         f'<text x="210" y="470" fill="#d7e0ea" font-family="ui-monospace,Menlo,monospace" '

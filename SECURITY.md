@@ -61,6 +61,8 @@ because the grounding boundary (layer 1) holds regardless.
   privacy-policy annex (EN + DE, with code anchors) ships in [`docs/privacy-annex.md`](docs/privacy-annex.md);
   guard tests (`tests/test_privacy.py`) freeze the identity-free schema and the three-key storage inventory.
 - Content Security Policy, `X-Content-Type-Options`, and `Referrer-Policy` are set on served pages.
+- A `faces.json` is data. Its colours, paths and shapes end up in every page with the widget, so anything
+  else in them is refused, by the server and by the studio.
 - The owner console (`/console`) is gated by a single `THINQEE_OWNER_TOKEN`, compared in constant time. Its
   length is what makes guessing hopeless, so the server does not start with fewer than 32 characters;
   without a token the routes are not registered at all. No website can frame the owner's pages.

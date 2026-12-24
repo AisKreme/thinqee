@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from pathlib import Path
+
+import pytest
 
 from thinqee.face.neutral import neutral_faces
 from thinqee.face.schema import Faces, load_faces, resolve_faces_path
@@ -98,6 +101,41 @@ def test_app_serves_baked_face_with_etag() -> None:
     assert client.get("/widget.js", headers={"if-none-match": w.headers["etag"]}).status_code == 304
     fav = client.get("/favicon.svg")
     assert fav.status_code == 200 and fav.headers["content-type"].startswith("image/svg")
+
+
+def _client_of(workspace: Path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from thinqee.api.app import create_app
+
+    monkeypatch.setenv("THINQEE_KB_PATH", str(workspace / "knowledge"))
+    monkeypatch.setenv("THINQEE_DATA_DIR", str(workspace / "data"))
+    return TestClient(create_app(ask_fn=lambda *a, **k: None))
+
+
+@pytest.fixture
+def workspace(tmp_path) -> Path:
+    """A persona somewhere else than in the folder the server is started in."""
+    shutil.copytree(ROOT / "examples/qee", tmp_path / "knowledge")
+    face = neutral_faces()
+    face["tokens"]["accent"] = "#123456"
+    (tmp_path / "faces.json").write_text(json.dumps(face), encoding="utf-8")
+    return tmp_path
+
+
+def test_the_server_wears_the_face_of_its_persona(workspace, monkeypatch) -> None:
+    client = _client_of(workspace, monkeypatch)
+    for path in ("/widget.js", "/favicon.svg", "/studio", "/faces.json"):
+        assert "#123456" in client.get(path).text, path
+
+
+def test_a_broken_face_costs_the_widget_and_says_why(workspace, monkeypatch, caplog) -> None:
+    (workspace / "faces.json").write_text('{"meta": {', encoding="utf-8")
+    client = _client_of(workspace, monkeypatch)
+    assert client.get("/healthz").status_code == 200
+    assert client.get("/widget.js").status_code == 404
+    logged = "\n".join(r.getMessage() for r in caplog.records if r.name == "thinqee")
+    assert str(workspace / "faces.json") in logged and "/widget.js" in logged
 
 
 def test_corner_chat_is_tried_in_the_studio_not_on_a_mock_page() -> None:

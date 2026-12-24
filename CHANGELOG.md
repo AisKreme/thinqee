@@ -41,6 +41,8 @@ turned up.
 - **`THINQEE_TRUST_PROXY`** is the number of proxies in front of the server. For one proxy that is `1`,
   as before.
 - **`THINQEE_OWNER_TOKEN`** needs at least 32 characters, or the server does not start.
+- **`faces.json`** may hold colours, path data and plain SVG shapes. If yours has more, the start-up log says
+  what, and there is no widget until it is gone. `thinqee doctor` tells you beforehand.
 - **The answer cache** starts empty, because its keys are made differently. `PROMPT_VERSION` is no longer
   needed.
 
@@ -172,6 +174,9 @@ what an older version stored. Every script and every emoji stays as it was typed
   computer to the model.
 - `drafted_by` names the model that wrote the draft, also with `AI_MODEL_INTERVIEWER`.
 - `---` inside a line of the frontmatter no longer ends it.
+- `faces.json` went into the widget unread. A face made by somebody else could bring a script along, and it
+  ran on every page with the widget and in the studio, where the owner is signed in. A face is colours, path
+  data and plain SVG shapes now, and the studio checks a file before it shows it.
 
 ### What is stored, and for how long
 
@@ -202,6 +207,11 @@ longer print the key.
 - The certificate of the mail server is checked. Before, anyone between the two could read the password.
   Port 465 works, and a server that never answers no longer hangs the command.
 - You see the whole mail before you agree to it. The settings are in [`docs/deploy.md`](docs/deploy.md).
+
+### Your own face
+
+The widget, the favicon and the studio wear the face of your persona, also when the server is started from
+another folder. A `faces.json` with a mistake used to take the widget away without a word. The log says why.
 
 ### Every setting in one place
 

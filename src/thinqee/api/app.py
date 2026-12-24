@@ -390,8 +390,9 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
 
     # Assemble the served widget bundle (qee-core + <qee-terminal> + the face block from the resolved
     # faces.json) ONCE at startup — same builder as `thinqee face build-widget`, no second SVG path.
-    # A face/bundle problem never breaks the API: /widget.js just goes unavailable.
+    # A face/bundle problem never breaks the API: /widget.js just goes unavailable, and the log says why.
     try:
+        from thinqee.face.schema import load_faces, resolve_faces_path
         from thinqee.face.svg import render_svg
         from thinqee.face.widget import (
             FACE_DESIGNER_JS,
@@ -401,17 +402,20 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
             rendered_bundle,
         )
 
-        _bundle = rendered_bundle()
-        _favicon = render_svg(None, "idle")
-        _etag = bundle_etag()  # hash over resolved faces.json + the bundle (face change AND deploy bust)
+        faces = load_faces(kb_path=settings.kb_path)
+        _faces_json = resolve_faces_path(kb_path=settings.kb_path).read_text(encoding="utf-8")
+        _bundle = rendered_bundle(faces)
+        _favicon = render_svg(faces, "idle")
+        _etag = bundle_etag(_bundle)
         # The Q5 owner studio: one assembler (bake_studio) fills the shared navbar (ADR-022) + the
         # resolved face + version marker, so /studio always matches the served bundle and wears the
         # same header as the console, even for a fork's own face.
-        _studio = bake_studio(STUDIO_HTML.read_text(encoding="utf-8"))
+        _studio = bake_studio(STUDIO_HTML.read_text(encoding="utf-8"), faces)
         _designer_js = FACE_DESIGNER_JS.read_text(encoding="utf-8")
-    except Exception:  # noqa: BLE001 — the widget is optional decoration; the API must still start
+    except Exception as exc:  # noqa: BLE001 — the widget is optional decoration; the API must still start
+        _log.error("There is no widget: /widget.js and the studio are switched off. %s", exc)
         _bundle, _favicon, _etag = None, None, '"none"'
-        _studio = _designer_js = None
+        _studio = _designer_js = _faces_json = None
 
     # The per-page curated chips + `announce` flag the chat skin fetches (Q4.4 / Q4.5 mechanism).
     # These are persona content, so they come from the KB's `chips.yaml` under `site:`. A deployment
@@ -482,10 +486,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         @app.get("/faces.json")
         def faces_json() -> Response:
             # The resolved character spec the studio's Face tab tunes (fork faces.json wins via resolution).
-            from thinqee.face.schema import resolve_faces_path
-
-            return Response(resolve_faces_path(kb_path=settings.kb_path).read_text(encoding="utf-8"),
-                            media_type="application/json", headers={"Cache-Control": "no-cache"})
+            return Response(_faces_json, media_type="application/json", headers={"Cache-Control": "no-cache"})
 
     if _bundle is not None:
         @app.get("/widget.js")

@@ -11,9 +11,11 @@ which is what makes the later ``qee-ui`` extraction possible.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 # The canonical states + the two overlays. Fixed vocabulary — a persona re-skins, never renames.
 # `attention` ("ich hätte da etwas") is generic and curated-source-triggered (Q1 addendum); it lives
@@ -31,6 +33,32 @@ _BROW_STYLES = {"raised", "skeptical"}  # raised = attentive arch up; skeptical 
 
 _FACES_PATH = Path(__file__).parent / "faces.json"
 
+# People pass faces on, and these strings go as they are into the page of everybody who shows the widget.
+# So no quote, bracket or address gets in that could end a shape and start a script. The designer checks a
+# file it loads with the same patterns (qee-face-designer.js, a test compares them).
+NAME = re.compile(r"[\w-]+", re.ASCII)
+PATH = re.compile(r"[MmLlHhVvCcSsQqTtAaZzEe\d\s.,+-]+", re.ASCII)
+COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}|[a-zA-Z]+|(?:rgb|hsl|hwb|lab|lch|oklab|oklch)a?\([\w\s.,%/+-]*\)", re.ASCII)
+SHAPES = re.compile(
+    r'(?:\s*</?(?:g|path|circle|ellipse|rect|line|polyline|polygon)'
+    r'(?:\s+(?:d|cx|cy|r|rx|ry|x|y|x1|y1|x2|y2|width|height|points|transform|fill|stroke|stroke-width|opacity)'
+    r'="[\w\s.,#%()+-]*")*\s*/?>)*\s*', re.ASCII)
+
+
+def _only(pattern: re.Pattern[str], what: str) -> AfterValidator:
+    def check(value: str) -> str:
+        if not pattern.fullmatch(value):
+            raise ValueError(f"expected {what}, got {value[:80]!r}")
+        return value
+
+    return AfterValidator(check)
+
+
+_Name = Annotated[str, _only(NAME, "letters, digits and dashes")]
+_Colour = Annotated[str, _only(COLOUR, "a colour such as #e8873c")]
+_Path = Annotated[str, _only(PATH, "the commands and numbers of an SVG path")]
+_Shapes = Annotated[str, _only(SHAPES, "plain SVG shapes")]
+
 
 class Meta(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -43,9 +71,9 @@ class Tokens(BaseModel):
     """Concrete colour defaults; the Web renderer overrides these with CSS custom properties."""
 
     model_config = ConfigDict(extra="forbid")
-    accent: str
-    pupil: str
-    bg: str
+    accent: _Colour
+    pupil: _Colour
+    bg: _Colour
     stroke_w: float
 
 
@@ -91,7 +119,7 @@ class Geometry(BaseModel):
     eye: Eye
     pupil: Pupil
     brow: Brow
-    mouths: dict[str, str]  # name → SVG path ``d`` — the one place a mouth shape is defined
+    mouths: dict[_Name, _Path]  # name → SVG path ``d`` — the one place a mouth shape is defined
 
 
 class Expression(BaseModel):
@@ -150,7 +178,7 @@ class Faces(BaseModel):
     overlays: Overlays
     # Optional occasion overlays (top hat, party, santa…). NEVER part of a state — a hat is decoration
     # with a trigger (a release, a season), applied by the embedder, never by the pipeline. Empty = none.
-    hats: dict[str, str] = Field(default_factory=dict)
+    hats: dict[_Name, _Shapes] = Field(default_factory=dict)
     cli: Cli
 
     @model_validator(mode="after")
@@ -213,5 +241,14 @@ def resolve_faces_path(path: str | Path | None = None, *, kb_path: str | Path | 
 
 def load_faces(path: str | Path | None = None, *, kb_path: str | Path | None = None) -> Faces:
     """Load and validate a ``faces.json`` (resolved via :func:`resolve_faces_path`)."""
+    from thinqee.config import ConfigError
+
     resolved = resolve_faces_path(path, kb_path=kb_path)
-    return Faces.model_validate_json(resolved.read_text(encoding="utf-8"))
+    try:
+        return Faces.model_validate_json(resolved.read_bytes())
+    except OSError as exc:
+        raise ConfigError(f"Cannot read the face {resolved}: {exc.strerror}.") from exc
+    except ValidationError as exc:
+        problems = "; ".join(f"{'.'.join(map(str, error['loc']))}: {error['msg']}".lstrip(": ")
+                             for error in exc.errors()[:3])
+        raise ConfigError(f"The face {resolved} is not valid. {problems}") from exc

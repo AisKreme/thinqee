@@ -141,6 +141,50 @@ def test_schema_rejects_a_bad_enum() -> None:
         load_faces_from_dict(bad)
 
 
+def _face_with(part: str, name: str, value: str) -> dict:
+    face = json.loads((FACE_DIR / "faces.json").read_text(encoding="utf-8"))
+    {"mouths": face["geometry"]["mouths"]}.get(part, face.get(part))[name] = value
+    return face
+
+
+@pytest.mark.parametrize("part, name, value", [
+    ("mouths", "smile", 'M0 0"/><image href="x" onerror="alert(1)"/><path d="M0 0'),
+    ("mouths", "smile", "${alert(1)}"),
+    ("mouths", 'x"><script>alert(1)</script>', "M0 0"),
+    ("hats", "party", '<path d="M0 0" onload="alert(1)"/>'),
+    ("hats", "party", "<script>alert(1)</script>"),
+    ("hats", "party", '<path d="M0 0" fill="url(https://example.org/x)"/>'),
+    ("hats", "party", '<image href="https://example.org/x.png"/>'),
+    ("hats", 'x" onclick="alert(1)', '<path d="M0 0"/>'),
+    ("tokens", "accent", 'red"/><script>alert(1)</script>'),
+    ("tokens", "pupil", "red}*{display:none"),
+    ("tokens", "bg", "url(https://example.org/x)"),
+])
+def test_a_face_is_shapes_and_colours_and_nothing_else(part, name, value) -> None:
+    """People pass faces on, and these strings go into the page of everybody who shows the widget."""
+    with pytest.raises(ValidationError, match=part):
+        load_faces_from_dict(_face_with(part, name, value))
+
+
+@pytest.mark.parametrize("part, name, value", [
+    ("tokens", "accent", "#abc"), ("tokens", "accent", "tomato"),
+    ("tokens", "accent", "rgb(1 2 3 / 50%)"), ("tokens", "accent", "oklch(70% 0.1 200)"),
+    ("mouths", "smile", "M62,97 q-8.5 1e1 16 0z"),
+    ("hats", "beret", '<g transform="rotate(-8 70 20)">\n  <ellipse cx="70" cy="18" rx="22" ry="7"/>\n</g>'),
+])
+def test_a_face_of_your_own_has_room(part, name, value) -> None:
+    load_faces_from_dict(_face_with(part, name, value))
+
+
+def test_the_designer_checks_a_face_like_the_engine() -> None:
+    """It shows a loaded file before the engine has seen it, on the page where the owner is signed in."""
+    from thinqee.face import schema
+
+    designer = (FACE_DIR / "qee-face-designer.js").read_text(encoding="utf-8")
+    for pattern in (schema.NAME, schema.PATH, schema.SHAPES):
+        assert f"String.raw`{pattern.pattern}`" in designer
+
+
 def test_assets_export(tmp_path: Path) -> None:
     written = export_assets(tmp_path)
     for path in written.values():
