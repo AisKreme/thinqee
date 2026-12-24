@@ -8,8 +8,12 @@ and 1.0.0 waits on the first observed real-world fork.
 
 ## [0.10.0rc1] — 2026-12-24 — Ready for a public link
 
-A release candidate: 0.10.0 follows once the first public persona has run on it. 0.9.2 was installed
-from scratch, put under load and attacked, and most of what follows is what that turned up.
+A release candidate. 0.10.0 follows once the first public persona has run on it and the full eval gate has
+passed with the new default model. Until then the numbers in the README are those of 0.9, measured with
+the former one. Everything here was tested without a hosted model, against a stand-in.
+
+0.9.2 was installed from scratch, put under load and attacked, and most of what follows is what that
+turned up.
 
 ### Before you upgrade
 
