@@ -28,11 +28,22 @@ turned up.
 - **Declines and "not in my notes"** are lines from `voice.yaml` and `guardrails.md` now, word for word.
   Read yours again: `decline_line` also answers off-topic questions, and `no_coverage_line` every question
   your notes don't cover.
+- **The widget** asks the server its script came from, no longer the address of the page it stands on. The
+  script tag needs `type="module"`, as every published snippet has it.
 - **`THINQEE_DAILY_BUDGET`** counts the questions that may reach the model, answered or not.
 - **`THINQEE_TRUST_PROXY`** is the number of proxies in front of the server. For one proxy that is `1`,
   as before.
 - **The answer cache** starts empty, because its keys are made differently. `PROMPT_VERSION` is no longer
   needed.
+
+### The widget works on a page of your own
+
+`EMBEDDING.md` described two ways to put the widget on a website, and on a page with another address than
+the thinqee server neither worked. The script loaded and then sent its questions to the page's own server.
+The iframe showed the owner's sign-in, because `/` has been the admin app since 0.9. The widget now asks the
+server its script came from, the guide covers other addresses and a strict Content-Security-Policy, and the
+studio exports the full address of the script. An entry in `THINQEE_ALLOWED_ORIGINS` may end in a slash.
+`thinqee init` explains the embedding in the README of the new workspace.
 
 ### Several visitors at once
 

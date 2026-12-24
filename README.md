@@ -219,15 +219,16 @@ Pick the surface, not a second backend:
 ```html
 <qee-terminal></qee-terminal>   <!-- a full-panel, terminal-styled Q&A surface -->
 <qee-chat></qee-chat>           <!-- a floating corner chat (launcher + panel) -->
-<script type="module" src="/widget.js"></script>
+<script type="module" src="https://your-thinqee-host/widget.js"></script>
 ```
 
 Both live in one Shadow-DOM bundle and are themed purely through CSS custom properties (a `warm` reference
 theme in [`EMBEDDING.md`](EMBEDDING.md) recolours either without touching widget code). The corner chat
 adds curated per-page chips and a strictly-reactive `attention` wave — it never watches what a visitor
-types. `thinqee serve` hosts the terminal at `/`; try the corner chat in `/studio`, which previews it in a
-real device frame against the real endpoints. For apps, embed the widget in a WebView or build a native
-client against the same contract — see [`native-clients.md`](native-clients.md).
+types. Name the address of your page in `THINQEE_ALLOWED_ORIGINS`, or the browser blocks the script. Try
+both in `/studio`, which previews them in a real device frame against the real endpoints. For apps, embed
+the widget in a WebView or build a native client against the same contract — see
+[`native-clients.md`](native-clients.md).
 
 ## Use it inside an agent (MCP)
 

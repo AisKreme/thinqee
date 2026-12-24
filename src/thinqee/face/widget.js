@@ -2,13 +2,14 @@
 const QeeCore = (function () {
   const STATE_FOR_VERDICT = { answer: "answered", decline: "declined", no_coverage: "no_coverage",
     budget: "resting", rate_limited: "resting", unavailable: "error" };
+  const at = (path) => new URL(path, import.meta.url).href;
   const protocol = {
     async config() {
-      try { return await (await fetch("/api/config")).json(); }
+      try { return await (await fetch(at("/api/config"))).json(); }
       catch { return { persona_name: "thinqee", chips: {}, privacy_note: "" }; }
     },
     async ask(opts) {
-      const res = await fetch("/api/ask", {
+      const res = await fetch(at("/api/ask"), {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           question: opts.question, mode: opts.mode || "qa", page: opts.page || null,
@@ -20,7 +21,7 @@ const QeeCore = (function () {
     },
     feedback(opts) {
       try {
-        fetch("/api/feedback", {
+        fetch(at("/api/feedback"), {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             question: opts.question, signal: opts.signal,
@@ -29,6 +30,10 @@ const QeeCore = (function () {
           }),
         }).catch(() => {});
       } catch (e) {  }
+    },
+    async siteChips(file) {
+      try { return await (await fetch(file || at("/site-chips.json"))).json(); }
+      catch { return {}; }
     },
   };
   const DEFAULT_LABELS = { thinking: "thinking", answered: "answered", attention: "has a note",
@@ -637,9 +642,7 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
       this._renderChips();
     }
     async _loadSiteChips() {
-      const url = this.getAttribute("site-chips") || "/site-chips.json";
-      let cfg = {};
-      try { cfg = await (await fetch(url)).json(); } catch { cfg = {}; }
+      const cfg = await protocol.siteChips(this.getAttribute("site-chips"));
       const entry = cfg[this._page] || null;
       this._pageChips = entry && Array.isArray(entry.chips) ? entry.chips.slice(0, 3) : null;
       if (entry && entry.announce) this._maybeAnnounce();

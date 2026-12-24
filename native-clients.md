@@ -6,8 +6,8 @@ There are two supported paths for an app.
 
 ## Stage 1 — WebView with the finished widget (recommended)
 
-Embed the served page (or the `<qee-chat>` / `<qee-terminal>` element on your own page) in a system WebView
-— `WKWebView` on iOS, `WebView` / Custom Tabs on Android. You get the whole widget — face, states, gaze,
+Put `<qee-chat>` or `<qee-terminal>` on a page of your own and show that page in a system WebView —
+`WKWebView` on iOS, `WebView` / Custom Tabs on Android. You get the whole widget — face, states, gaze,
 theming, accessibility — with **zero new UI code**, and it stays in sync as the engine evolves.
 
 - The widget is WebView-ready: it only uses feature-detected APIs (e.g. `visualViewport`), so a WebView

@@ -112,10 +112,10 @@ and daily budget. Rotate the token by changing the env var and redeploying. (See
 ## Embedding the widget
 
 Visitors meet the persona through the widget **on your own site**: drop `<qee-terminal>` or
-`<qee-chat>` plus `<script type="module" src="https://ask.your-site.eu/widget.js">` into your page
-(same-origin), or iframe a page of yours cross-origin — the full snippet and token API are in the
-engine repo's `EMBEDDING.md`. For cross-origin embedding, set `THINQEE_ALLOWED_ORIGINS` to the site
-origin (it drives both CORS and the CSP `frame-ancestors`).
+`<qee-chat>` plus `<script type="module" src="https://ask.your-site.eu/widget.js"></script>` into your
+page and set `THINQEE_ALLOWED_ORIGINS` to the address of that page, or the browser blocks the script. The
+full snippet, the settings for a site with a strict Content-Security-Policy and the token API are in the
+engine repo's `EMBEDDING.md`.
 
 ## Logs & IPs
 

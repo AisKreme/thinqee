@@ -46,6 +46,10 @@ AI_MODEL=mistral-small
 # AI_MAX_OUTPUT_TOKENS=700    # caps the price of one answer; drafted notes are exempt, reasoning counts
 # AI_OUTPUT_MODE=json_schema  # only with AI_BASE_URL, for servers that cannot be forced to call a tool
 
+# The address of the website that shows the widget (scheme and host; separate several with commas).
+# Without it, a browser blocks the widget on any address but this server's own.
+# THINQEE_ALLOWED_ORIGINS=https://your-site.example
+
 # Optional: your voice for the fixed injection/empty refusal (else an engine-neutral default).
 # THINQEE_DECLINE_LINE=I only answer from my own signed notes.
 
@@ -362,6 +366,21 @@ themselves. Stuck on step 2 or 4? `thinqee doctor` checks everything and names t
 
 `prompts/` overrides the engine defaults (optional). `evals/` is your quality gate — it ships with
 injection refusal probes so your fork is born with a conscience.
+
+## On your website
+
+`thinqee serve` runs on a server of yours. Your pages load the widget from there:
+
+```html
+<qee-chat></qee-chat>
+<script type="module" src="https://your-thinqee-host/widget.js"></script>
+```
+
+If the pages have another address than that server, name it in `.env`, or browsers block the widget:
+`THINQEE_ALLOWED_ORIGINS=https://your-site.example`. The colours, the full-panel `<qee-terminal>` and
+everything else are in the engine's
+[embedding guide](https://github.com/AisKreme/thinqee/blob/main/EMBEDDING.md), and `/studio` on your
+server writes the finished lines for you.
 
 ## Your face
 

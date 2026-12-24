@@ -158,7 +158,8 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     answer_timeout = float(os.environ.get("THINQEE_ANSWER_TIMEOUT", "25"))
     # The 429/budget lines are resolved per-request so they can mirror the caller's `lang` (Q9.1).
     mailto = os.environ.get("THINQEE_CONTACT_EMAIL")
-    origins = _csv("THINQEE_ALLOWED_ORIGINS", [])
+    # A browser sends its origin without the slash an address copied from it ends in.
+    origins = [o.rstrip("/") for o in _csv("THINQEE_ALLOWED_ORIGINS", [])]
 
     # Optional remote MCP transport (ADR-009): mount the persona's MCP server on this service so it
     # inherits the cache, rate limit, budget guard, and tracing. Opt-in to keep the default lean.

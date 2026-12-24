@@ -205,6 +205,8 @@
       <textarea class="snippet" id="snippet" readonly></textarea>
       <p class="hint">Only non-default tokens and attributes are emitted, with a
         <code>&lt;!-- qee-widget v… --&gt;</code> version comment. Style-variant tokens are included.</p>
+      <p class="hint">The script address is this server's. If your page lives on another address, name that
+        address in <code>THINQEE_ALLOWED_ORIGINS</code> here, or the browser blocks the widget.</p>
     </section>
 
     <!-- Tab: States -->
@@ -562,7 +564,7 @@
     const style = Object.entries(effTheme()).map(([k, v]) => `${k}:${v};`).join(" ");
     const styleAttr = style ? ` style="${style}"` : "";
     $("snippet").value = `<!-- qee-widget ${version()} · variant: ${variant} -->\n<${tag()}${attrStr}${styleAttr}></${tag()}>\n`
-      + `<script type="module" src="/widget.js"><\/script>`;
+      + `<script type="module" src="${location.origin}/widget.js"><\/script>`;
   }
   $("copySnippet").onclick = () => {
     $("snippet").select();

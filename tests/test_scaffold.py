@@ -137,6 +137,15 @@ def test_a_new_workspace_asks_for_the_lines_a_question_can_end_in(tmp_path) -> N
     assert {"decline_line", "no_coverage_line", "unavailable"} <= set(voice)
 
 
+def test_a_new_workspace_says_how_to_put_the_persona_on_a_website(tmp_path) -> None:
+    """Whoever ran `init` has this folder in front of them, not the documentation of the engine."""
+    scaffold_persona(tmp_path, persona_name="bruno", deploy=True)
+    readme = (tmp_path / "README.md").read_text()
+    assert "<qee-chat></qee-chat>" in readme and "https://your-thinqee-host/widget.js" in readme
+    for name in ("README.md", ".env.example"):
+        assert "THINQEE_ALLOWED_ORIGINS=https://" in (tmp_path / name).read_text(), name
+
+
 def test_a_new_workspace_pins_the_engine_in_one_place(tmp_path) -> None:
     """ADR-024: pin it. The laptop, the eval gate and the container then run the same engine, and an
     update is one changed line."""

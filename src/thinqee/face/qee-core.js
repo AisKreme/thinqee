@@ -8,13 +8,16 @@ const QeeCore = (function () {
   const STATE_FOR_VERDICT = { answer: "answered", decline: "declined", no_coverage: "no_coverage",
     budget: "resting", rate_limited: "resting", unavailable: "error" };
 
+  // The server this bundle came from. On another site, a bare "/api/ask" would ask that site instead.
+  const at = (path) => new URL(path, import.meta.url).href;
+
   const protocol = {
     async config() {
-      try { return await (await fetch("/api/config")).json(); }
+      try { return await (await fetch(at("/api/config"))).json(); }
       catch { return { persona_name: "thinqee", chips: {}, privacy_note: "" }; }
     },
     async ask(opts) {
-      const res = await fetch("/api/ask", {
+      const res = await fetch(at("/api/ask"), {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           question: opts.question, mode: opts.mode || "qa", page: opts.page || null,
@@ -30,7 +33,7 @@ const QeeCore = (function () {
     // identifies the cached answer. Fire-and-forget: the visitor's UI never waits on or shows a result.
     feedback(opts) {
       try {
-        fetch("/api/feedback", {
+        fetch(at("/api/feedback"), {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             question: opts.question, signal: opts.signal,
@@ -41,6 +44,11 @@ const QeeCore = (function () {
           }),
         }).catch(() => {});
       } catch (e) { /* feedback is best-effort; never break the page over it */ }
+    },
+    // The curated chips per page. A file the embedder names is theirs, so it is relative to their page.
+    async siteChips(file) {
+      try { return await (await fetch(file || at("/site-chips.json"))).json(); }
+      catch { return {}; }
     },
   };
 

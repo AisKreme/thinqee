@@ -65,6 +65,18 @@ def ask_all(app, questions: list[str], *, at_once: int = 8, patience: float = 10
     return asyncio.run(go())
 
 
+def test_a_page_on_another_address_may_load_the_widget_and_ask(serve) -> None:
+    """An address copied from the browser ends in a slash, and the header a browser sends never does."""
+    client = TestClient(serve(THINQEE_ALLOWED_ORIGINS="https://bakery.example/, https://blog.example"))
+    for origin in ("https://bakery.example", "https://blog.example"):
+        page = {"Origin": origin}
+        for reply in (client.get("/widget.js", headers=page), client.get("/api/config", headers=page),
+                      client.post("/api/ask", json={"question": "How do you run retros?"}, headers=page)):
+            assert reply.headers.get("access-control-allow-origin") == origin, reply.request.url
+    stranger = client.get("/widget.js", headers={"Origin": "https://elsewhere.example"})
+    assert "access-control-allow-origin" not in stranger.headers
+
+
 def test_parallel_questions_all_get_their_answer(serve, model) -> None:
     model.delay = 0.03  # long enough for the questions to overlap
     replies = ask_all(serve(), [f"How do you run retro number {i}?" for i in range(32)])

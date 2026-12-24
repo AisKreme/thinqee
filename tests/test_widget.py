@@ -113,6 +113,19 @@ def test_no_external_requests_beyond_optin_mermaid() -> None:
             assert url.startswith(mermaid), f"{name}: unexpected external URL {url!r}"
 
 
+def test_the_widget_asks_the_server_it_was_loaded_from() -> None:
+    """Embedded on another site, a bare "/api/ask" asks that site's server, which knows nothing about it.
+    Every address therefore starts from the bundle's own, and the bundle has to be a module for that."""
+    bundle = build_bundle()
+    called = re.findall(r"fetch\(([^,)]+)", bundle)
+    assert called and not [url for url in called if url.lstrip().startswith(('"', "'", "`"))], called
+    # As text, not as a URL object: the studio's offline preview tells its own calls apart by their text.
+    assert "import.meta.url).href" in bundle
+    for doc in ("README.md", "EMBEDDING.md", "docs/deploy.md"):
+        for tag in re.findall(r"<script[^>]*widget\.js[^>]*>", (ROOT / doc).read_text(encoding="utf-8")):
+            assert 'type="module"' in tag, f"{doc}: {tag}"
+
+
 def test_cache_hit_is_explained_in_both_skins() -> None:
     """Q24: a cached answer is not a mystery — the core plays a wink on `data.cached`, and both skins
     put a small cache tag next to the verdict badge. Same instant identical answer, now with a reason."""
@@ -340,6 +353,10 @@ def test_studio_page_structure_shim_and_version_snippet() -> None:
     for src in (CORE, TERMINAL, CHAT):
         assert "__qeeShim" not in src, "the fetch-shim must never leak into the widget"
     assert "<!-- qee-widget " in studio                                # versioned snippet export
+    # The snippet is pasted into another site, so it names the server; and it says what to allow there.
+    export = studio[studio.index('$("snippet").value ='):][:400]
+    assert 'src="/widget.js"' not in export and "/widget.js" in export
+    assert "THINQEE_ALLOWED_ORIGINS" in studio
     # Q5.1 studio UX: a device-framed single-skin preview (iframe), the WCAG contrast guard, the
     # announce/badge provoke, and the live face reuses the ONE shared designer render (no second path).
     assert 'id="stage"' in studio and "srcdoc" in studio              # the iframe device stage
@@ -454,6 +471,18 @@ def test_embed_snippets_are_dogfooded_by_embedding_md() -> None:
     md = (ROOT / "EMBEDDING.md").read_text(encoding="utf-8")
     assert EMBED_SNIPPET in md
     assert EMBED_SNIPPET_CHAT in md
+
+
+def test_the_guides_embed_the_widget_and_never_frame_the_instance() -> None:
+    """Most pages live on another address than their thinqee server, so that case is spelled out. And `/`
+    is the owner's door: a visitor who gets it in a frame reads "Sign in to manage this persona"."""
+    md = (ROOT / "EMBEDDING.md").read_text(encoding="utf-8")
+    assert re.search(r'<script type="module" src="https://[^"/]+/widget\.js"></script>', md)
+    assert "THINQEE_ALLOWED_ORIGINS=" in md and "Content-Security-Policy" in md
+    for doc in ("README.md", "EMBEDDING.md", "native-clients.md", "docs/deploy.md"):
+        text = (ROOT / doc).read_text(encoding="utf-8")
+        assert not re.search(r'<iframe[^>]*src="https?://[^"/]+/?"', text), f"{doc} frames the instance"
+        assert "terminal at `/`" not in text and "the served page" not in text, doc
 
 
 def test_no_persona_names_in_widget_sources() -> None:

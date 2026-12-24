@@ -14,31 +14,43 @@ decision, not a gap: the bundle you serve is the bundle you deployed, versioned 
 
 **Browser support, honestly:** the widget sticks to baseline standards — custom elements, Shadow DOM,
 CSS custom properties — available in all evergreen browsers (Chrome/Edge, Firefox, Safari ≈ 2021+),
-and feature-detects newer APIs (`visualViewport`) so their absence degrades gracefully. Automated
-tests run in Chromium; no support for IE or legacy Edge.
+and feature-detects newer APIs (`visualViewport`) so their absence degrades gracefully. Every release is
+tried by hand in Chromium, Firefox and WebKit; no support for IE or legacy Edge.
 
-## Option A — same-origin (full theming)
+## Put it on your page
 
-Serve your page from the same origin as your thinqee deployment and drop in the element + the bundle:
+Place the element where the widget belongs and load the bundle from your thinqee server:
+
+```html
+<qee-terminal></qee-terminal>
+<script type="module" src="https://your-thinqee-host/widget.js"></script>
+```
+
+The widget sends its questions to the server the script came from. If your page has another address than
+that server, and most do, name the address of the page in the server's environment:
+
+```
+THINQEE_ALLOWED_ORIGINS=https://your-site.eu   # scheme and host; separate several with commas
+```
+
+Without it the browser refuses to load the script. Restart the server after changing it.
+
+The bundle registers each element once, so including the script twice is safe. Theme the widget by setting
+the tokens below on the element or any ancestor: custom properties inherit **through** the Shadow DOM.
+
+**Your page and the server share one address,** for instance behind one reverse proxy? Then the short form
+does, and nothing has to be allowed:
 
 ```html
 <qee-terminal></qee-terminal>
 <script type="module" src="/widget.js"></script>
 ```
 
-That is the whole embed. The bundle registers `<qee-terminal>` once (re-including the script is safe).
-Theme it by setting the tokens below on the element or any ancestor — custom properties inherit **through**
-the Shadow DOM, which is exactly why this pattern is used.
+**Your site sends a `Content-Security-Policy`?** Add your thinqee host to `script-src` and `connect-src`,
+and allow `'unsafe-inline'` in `style-src`. Without the last one the widget answers, but unstyled.
 
-## Option B — iframe (any site, cross-origin)
-
-```html
-<iframe src="https://your-thinqee-host/" title="Ask my persona"
-        style="width:100%;max-width:640px;height:520px;border:0"></iframe>
-```
-
-Simplest for a foreign origin. CSS custom properties do not cross the iframe boundary, so the token API
-below applies to same-origin embeds; an iframe is themed from the deployment itself.
+**Your site builder takes iframes but no scripts?** Put the widget on a small page of your own and frame
+that page. Never frame the instance itself: its `/` is the owner's sign-in, not a page for visitors.
 
 ## The token API
 

@@ -355,9 +355,7 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
     }
 
     async _loadSiteChips() {
-      const url = this.getAttribute("site-chips") || "/site-chips.json";
-      let cfg = {};
-      try { cfg = await (await fetch(url)).json(); } catch { cfg = {}; }
+      const cfg = await protocol.siteChips(this.getAttribute("site-chips"));
       const entry = cfg[this._page] || null;
       this._pageChips = entry && Array.isArray(entry.chips) ? entry.chips.slice(0, 3) : null;
       if (entry && entry.announce) this._maybeAnnounce();
