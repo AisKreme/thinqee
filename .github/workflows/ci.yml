@@ -88,7 +88,7 @@ jobs:
     if: ${{ github.event_name == 'pull_request' }}
     env:
       AI_API_KEY: ${{ secrets.AI_API_KEY }}
-      AI_MODEL: mistral:mistral-medium-latest
+      AI_MODEL: mistral:mistral-small-latest
       PERSONA_NAME: Qee
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

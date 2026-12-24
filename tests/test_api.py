@@ -41,7 +41,7 @@ def _count_default_ask_fn_builds(monkeypatch, **env) -> list[str]:
     monkeypatch.setenv("PERSONA_NAME", "qee")
     # Pin AI_MODEL so the assertion is independent of any ambient env; build_model is stubbed, so no
     # key is needed and AI_BASE_URL is irrelevant (settings.model is what we record either way).
-    monkeypatch.setenv("AI_MODEL", "mistral:mistral-medium-latest")
+    monkeypatch.setenv("AI_MODEL", "mistral:main")
     monkeypatch.delenv("AI_MODEL_FAST", raising=False)
     for k, v in env.items():
         monkeypatch.setenv(k, str(v))
@@ -59,7 +59,7 @@ def test_ask_fn_builds_one_model_without_overrides(monkeypatch) -> None:
 
 def test_ask_fn_builds_second_model_for_fast(monkeypatch) -> None:
     built = _count_default_ask_fn_builds(monkeypatch, AI_MODEL_FAST="mistral:mistral-small-latest")
-    assert built == ["mistral:mistral-medium-latest", "mistral:mistral-small-latest"]
+    assert built == ["mistral:main", "mistral:mistral-small-latest"]
 
 
 def _build_app(monkeypatch, tmp_path, ask_fn, **env):

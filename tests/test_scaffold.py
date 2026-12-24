@@ -7,6 +7,7 @@ from pathlib import Path
 from pydantic_ai.models.test import TestModel
 
 from thinqee.agents.pipeline import ask
+from thinqee.config import DEFAULT_MODEL
 from thinqee.evals.dataset import load_eval_set
 from thinqee.evals.runner import gate_decision, gate_self_test, run_eval
 from thinqee.kb.loader import load_kb
@@ -63,17 +64,20 @@ def test_env_example_is_ollama_first(tmp_path) -> None:
 def test_env_example_mentions_judge_and_fast(tmp_path) -> None:
     _init(tmp_path)
     env = (tmp_path / ".env.example").read_text()
-    # The two per-role overrides ship commented-out, and the hosted default is medium (ADR-016).
+    # The two per-role overrides ship commented-out (ADR-016).
     assert "# AI_MODEL_JUDGE=" in env and "# AI_MODEL_FAST=" in env
-    assert "mistral:mistral-medium-latest" in env
-    # Option A (local) stays small — only the hosted default rose.
-    assert "AI_MODEL=mistral-small" in env
 
 
-def test_ci_pins_the_medium_default(tmp_path) -> None:
+def test_the_default_model_has_one_name_everywhere(tmp_path) -> None:
+    """Providers retire models. A name left behind in a template is a broken first start for everyone
+    who begins with it, so whoever changes the default is told about every place that names it."""
     _init(tmp_path)
-    ci = (tmp_path / ".github/workflows/ci.yml").read_text()
-    assert "AI_MODEL: mistral:mistral-medium-latest" in ci
+    repo = Path(__file__).resolve().parents[1]
+    places = [repo / "README.md", repo / ".env.example", repo / "docs" / "deploy.md",
+              repo / ".github" / "workflows" / "ci.yml",
+              tmp_path / ".env.example", tmp_path / ".github" / "workflows" / "ci.yml"]
+    assert [str(p) for p in places if DEFAULT_MODEL not in p.read_text(encoding="utf-8")] == []
+    assert [str(p) for p in places if "mistral-medium" in p.read_text(encoding="utf-8")] == []
 
 
 def test_ci_workflow_carries_persona_name(tmp_path) -> None:

@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from thinqee.config import DEFAULT_MODEL
+
 _ENV_EXAMPLE = """\
 # {name} — a thinqee persona instance. Copy to .env and fill in. The engine downloads nothing;
 # it only calls the endpoint you configure here.
@@ -26,15 +28,22 @@ AI_MODEL=mistral-small
 # AI_API_KEY=            # usually not needed for a local server
 
 # --- Option B: a hosted provider (comment out Option A to use this) ------------------
-# AI_MODEL=mistral:mistral-medium-latest  # or openai:gpt-4o, anthropic:claude-…, groq:…
+# AI_MODEL={model}  # or openai:…, anthropic:…, groq:…
 # AI_API_KEY=            # your provider key (stays server-side only)
 
 # Optional per-role model overrides (ADR-016):
-# AI_MODEL_JUDGE=mistral:mistral-large-latest   # a different model grades the answers — a model grading its own output is documented to be lenient
-# AI_MODEL_FAST=mistral:mistral-small-latest    # the gatekeeper routes lanes before the answerer; a small model keeps that hop fast
-# AI_MODEL_INTERVIEWER=mistral:mistral-medium-latest  # the gap interview + draft notes (queue review / console)
-# AI_MODEL_LIBRARIAN=mistral:mistral-medium-latest    # ingest distil / site distil / template synthesis
-# AI_MODEL_DIGEST=mistral:mistral-small-latest        # the weekly digest's gap clustering — small is fine here
+# AI_MODEL_JUDGE=mistral:mistral-large-latest        # a different model grades the answers — a model grading its own output is documented to be lenient
+# AI_MODEL_FAST=                                     # the gatekeeper runs before the answerer; worth it when AI_MODEL is a large model
+# AI_MODEL_INTERVIEWER=mistral:mistral-large-latest  # the gap interview + draft notes: nobody is waiting, a model may think
+# AI_MODEL_LIBRARIAN=mistral:mistral-large-latest    # ingest distil / site distil / template synthesis
+# AI_MODEL_DIGEST=                                   # the weekly digest's gap clustering — small is fine here
+
+# Optional: how AI_MODEL is asked.
+# Unset, the provider's defaults hold. A role with a model of its own ignores the first three.
+# AI_REASONING_EFFORT=none    # none | low | medium | high, as far as the model knows them; a visitor is waiting
+# AI_TEMPERATURE=0.2          # low keeps an answer close to the notes
+# AI_MAX_OUTPUT_TOKENS=700    # caps the price of one answer; drafted notes are exempt, reasoning counts
+# AI_OUTPUT_MODE=json_schema  # only with AI_BASE_URL, for servers that cannot be forced to call a tool
 
 # Optional: your voice for the fixed injection/empty refusal (else an engine-neutral default).
 # THINQEE_DECLINE_LINE=I only answer from my own signed notes.
@@ -303,7 +312,7 @@ jobs:
     if: ${{{{ github.event_name == 'pull_request' }}}}
     env:
       AI_API_KEY: ${{{{ secrets.AI_API_KEY }}}}
-      AI_MODEL: mistral:mistral-medium-latest
+      AI_MODEL: {model}
       PERSONA_NAME: {name}
     steps:
       - uses: actions/checkout@v4
@@ -534,8 +543,9 @@ def scaffold_persona(directory: str | Path, *, persona_name: str = "unnamed",
         if target.exists():
             continue  # never clobber an existing instance
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content.format(name=persona_name) if rel in _NEEDS_NAME else content,
-                          encoding="utf-8")
+        if rel in _NEEDS_NAME:
+            content = content.format(name=persona_name, model=DEFAULT_MODEL)
+        target.write_text(content, encoding="utf-8")
         written += 1
     raw = dict(_face_files())  # raw files (no str.format): JSON/JS, and the deploy templates
     if deploy:

@@ -123,8 +123,8 @@ def _draft():
 def test_to_note_carries_drafted_by() -> None:
     from thinqee.agents.interviewer import to_note
 
-    out = to_note(_draft(), drafted_by="ai:mistral:mistral-medium-latest")
-    assert "drafted_by: ai:mistral:mistral-medium-latest" in out
+    out = to_note(_draft(), drafted_by="ai:mistral:some-model")
+    assert "drafted_by: ai:mistral:some-model" in out
     assert "signed: false" in out                          # still unsigned — the agent cannot sign
 
 

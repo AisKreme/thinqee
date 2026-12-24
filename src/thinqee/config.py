@@ -18,11 +18,10 @@ from pathlib import Path
 
 from thinqee.voice import NEUTRAL
 
-# EU inference; overridable to any provider. Medium (not small) is the hosted default: cache-first +
-# auto-warm + the daily budget turned model choice from a cost into a quality call, and small's known
-# weaknesses (multi-note synthesis, schema fidelity → retries, DE/EN voice) hit exactly this product.
-# See ADR-016. The local/keyless Option A keeps `mistral-small` — the laptop reality is separate.
-DEFAULT_MODEL = "mistral:mistral-medium-latest"
+# The hosted default when AI_MODEL is unset. An answer takes two model calls while a visitor waits, and
+# this model reasons only when asked to. The former default (medium) retires in April 2027, and the large
+# model Mistral names as its replacement always reasons. tests/test_scaffold.py knows where else this is named.
+DEFAULT_MODEL = "mistral:mistral-small-latest"
 
 # The fixed reply for inputs the model must never see (injection/empty/oversize). The engine's own
 # default is deliberately NEUTRAL — service copy, not a voice. A persona speaks it in its own words

@@ -210,12 +210,12 @@ def test_status_reports_what_is_actually_deployed(monkeypatch, tmp_path, kb) -> 
 # --- Q26: the effective model per role — slugs only, never a key ------------------------------
 
 def test_status_reports_models_per_role_and_never_a_key(monkeypatch, tmp_path, kb) -> None:
-    monkeypatch.setenv("AI_MODEL", "mistral:mistral-medium-latest")
+    monkeypatch.setenv("AI_MODEL", "mistral:main")
     monkeypatch.setenv("AI_MODEL_DIGEST", "mistral:mistral-small-latest")
     monkeypatch.setenv("AI_API_KEY", "sk-super-secret-key-value")
     r = _client(monkeypatch, tmp_path, kb).get("/api/owner/status", headers=_auth())
     models = r.json()["models"]
-    assert models["default"] == "mistral:mistral-medium-latest"
+    assert models["default"] == "mistral:main"
     assert models["digest"] == "mistral:mistral-small-latest"
     assert models["interviewer"] == models["default"]            # unset role follows the default
     assert set(models) == {"default", "fast", "judge", "interviewer", "librarian", "digest"}

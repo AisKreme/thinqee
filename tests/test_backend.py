@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from pydantic_ai import Agent
 
@@ -9,7 +11,7 @@ from model_server import ModelServer
 from thinqee.agents.retry import run_sync
 from thinqee.agents.schemas import GateResult
 from thinqee.backend import build_model
-from thinqee.config import ConfigError, Settings, get_settings
+from thinqee.config import DEFAULT_MODEL, ConfigError, Settings, get_settings
 
 _KEYS = ["MISTRAL_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CO_API_KEY", "AI_API_KEY"]
 
@@ -28,9 +30,10 @@ def test_default_is_mistral(monkeypatch) -> None:
     assert model.__class__.__name__ == "MistralModel"
 
 
-def test_default_model_is_medium(monkeypatch) -> None:
-    # The hosted default rose to medium (ADR-016); small stays only for local Option A.
-    assert get_settings().model == "mistral:mistral-medium-latest"
+def test_default_model_answers_without_thinking_first() -> None:
+    """A visitor is waiting. The default may be able to reason, but only when asked to."""
+    profile = build_model(replace(get_settings(), api_key="dummy")).profile
+    assert get_settings().model == DEFAULT_MODEL and not profile.get("thinking_always_enabled")
 
 
 # --- Q13.1: per-role model overrides as derived Settings copies (ADR-016) ----------------------
@@ -55,7 +58,7 @@ def test_for_fast_is_identity_when_unset() -> None:
 
 
 def test_for_judge_replaces_only_the_model(monkeypatch) -> None:
-    monkeypatch.setenv("AI_MODEL", "mistral:mistral-medium-latest")
+    monkeypatch.setenv("AI_MODEL", "mistral:main")
     monkeypatch.setenv("AI_MODEL_JUDGE", "mistral:mistral-large-latest")
     s = get_settings()
     j = s.for_judge()
@@ -71,7 +74,7 @@ def test_remaining_roles_follow_the_same_pattern(monkeypatch) -> None:
     model (shared base_url/api_key) when set."""
     s = get_settings()
     assert s.for_interviewer() is s and s.for_librarian() is s and s.for_digest() is s
-    monkeypatch.setenv("AI_MODEL", "mistral:mistral-medium-latest")
+    monkeypatch.setenv("AI_MODEL", "mistral:main")
     monkeypatch.setenv("AI_MODEL_INTERVIEWER", "mistral:mistral-large-latest")
     monkeypatch.setenv("AI_MODEL_LIBRARIAN", "openai:gpt-4o")
     monkeypatch.setenv("AI_MODEL_DIGEST", "mistral:mistral-small-latest")
@@ -87,11 +90,11 @@ def test_remaining_roles_follow_the_same_pattern(monkeypatch) -> None:
 def test_role_models_reports_effective_slugs_only(monkeypatch) -> None:
     """`role_models()` feeds the console's read-only card: every role's effective slug, an unset role
     showing the default — and never a key or URL in any value."""
-    monkeypatch.setenv("AI_MODEL", "mistral:mistral-medium-latest")
+    monkeypatch.setenv("AI_MODEL", "mistral:main")
     monkeypatch.setenv("AI_MODEL_DIGEST", "mistral:mistral-small-latest")
     monkeypatch.setenv("AI_API_KEY", "sk-super-secret")
     m = get_settings().role_models()
-    assert m["default"] == "mistral:mistral-medium-latest"
+    assert m["default"] == "mistral:main"
     assert m["digest"] == "mistral:mistral-small-latest"
     assert m["judge"] == m["default"] and m["interviewer"] == m["default"]   # unset → default
     assert set(m) == {"default", "fast", "judge", "interviewer", "librarian", "digest"}
@@ -99,7 +102,7 @@ def test_role_models_reports_effective_slugs_only(monkeypatch) -> None:
 
 
 def test_for_fast_replaces_only_the_model(monkeypatch) -> None:
-    monkeypatch.setenv("AI_MODEL", "mistral:mistral-medium-latest")
+    monkeypatch.setenv("AI_MODEL", "mistral:main")
     monkeypatch.setenv("AI_MODEL_FAST", "mistral:mistral-small-latest")
     s = get_settings()
     f = s.for_fast()
@@ -109,11 +112,11 @@ def test_for_fast_replaces_only_the_model(monkeypatch) -> None:
 
 def test_overrides_never_touch_the_cache_model_id(monkeypatch) -> None:
     # The answer cache keys off the MAIN settings' model_id; overrides must never invalidate it.
-    monkeypatch.setenv("AI_MODEL", "mistral:mistral-medium-latest")
+    monkeypatch.setenv("AI_MODEL", "mistral:main")
     monkeypatch.setenv("AI_MODEL_JUDGE", "mistral:mistral-large-latest")
     monkeypatch.setenv("AI_MODEL_FAST", "mistral:mistral-small-latest")
     s = get_settings()
-    assert s.model_id == "mistral:mistral-medium-latest"  # unchanged by the overrides being set
+    assert s.model_id == "mistral:main"  # unchanged by the overrides being set
 
 
 def test_hosted_provider_switch_openai(monkeypatch) -> None:

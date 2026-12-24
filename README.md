@@ -24,7 +24,7 @@ Maintained by one person, at a sustainable pace.*
 
 One path, one default. The default model backend is a **local, keyless** OpenAI-compatible endpoint
 (e.g. [Ollama](https://ollama.com)) — no account needed; a hosted provider is one `.env` line instead
-(`AI_MODEL=mistral:mistral-medium-latest` + `AI_API_KEY=…`; OpenAI/Anthropic/Groq slugs work the same).
+(`AI_MODEL=mistral:mistral-small-latest` + `AI_API_KEY=…`; OpenAI/Anthropic/Groq slugs work the same).
 
 ```bash
 pip install "thinqee[agents,api]"
@@ -111,11 +111,13 @@ AI_BASE_URL=http://localhost:11434/v1 AI_MODEL=mistral-small PERSONA_NAME=Qee \
   thinqee ask "why is there no vector database?" --kb examples/qee
 ```
 
-The hosted default is `mistral:mistral-medium-latest` (`AI_MODEL=<slug> AI_API_KEY=…` — openai:…,
+The hosted default is `mistral:mistral-small-latest` (`AI_MODEL=<slug> AI_API_KEY=…` — openai:…,
 anthropic:…, groq:… work the same). Every agent role takes an optional override — `AI_MODEL_JUDGE`
 (a model shouldn't grade its own answers), `AI_MODEL_FAST` (a small model for the gatekeeper hop),
 `AI_MODEL_INTERVIEWER`, `AI_MODEL_LIBRARIAN` and `AI_MODEL_DIGEST` — unset, a role follows
-`AI_MODEL`. The console shows the effective model per role.
+`AI_MODEL`. The console shows the effective model per role. How `AI_MODEL` is asked is up to you as
+well: `AI_REASONING_EFFORT`, `AI_TEMPERATURE`, `AI_MAX_OUTPUT_TOKENS` and `AI_OUTPUT_MODE`, explained in
+[`.env.example`](.env.example).
 
 A second example, [`examples/anna/`](examples/anna), shows what a persona of an actual *person*
 looks like — a fictional agile coach, with the availability, the values-from-real-stories and the
@@ -319,8 +321,8 @@ rules: every note in the demo knowledge base is human-signed, and every release 
 ## Privacy
 
 Question text is logged **without any identity** (no IP, user agent, or fingerprint). Follow-up
-emails are opt-in only, sent once, then the address is deleted. You choose your inference provider
-(an EU-hosted default keeps data in the EU). Observability is self-hosted; nothing goes to a
+emails are opt-in only, sent once, then the address is deleted. You choose the inference provider and
+with it where questions are processed; a local model keeps them on your machine. Observability is self-hosted; nothing goes to a
 third-party APM. The widget sets no tracking identifiers and needs **no cookie banner** — it writes
 only three strictly-functional values (a once-per-session greeting flag; the launcher position, only
 if you drag it; a once-per-session marker for the AI disclosure). Visitors see an **"you're talking

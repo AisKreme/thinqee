@@ -68,19 +68,19 @@ def _eval_build_slugs(monkeypatch, **env) -> list[str]:
     # Pin the model explicitly: `thinqee` auto-loads a repo `.env` (present on a dev box, absent in CI),
     # so relying on the default here would be non-deterministic. AI_BASE_URL="" forces hosted mode
     # (dotenv's override=False leaves a set-but-empty var alone) without needing a key (build stubbed).
-    pinned = {"AI_MODEL": "mistral:mistral-medium-latest", "AI_BASE_URL": ""}
+    pinned = {"AI_MODEL": "mistral:main", "AI_BASE_URL": ""}
     r = runner.invoke(app, ["eval", "--kb", "examples/qee"], env={**ENV, **pinned, **env})
     assert isinstance(r.exception, _Stop), r.output  # we stopped exactly at run_eval
     return built
 
 
 def test_eval_builds_one_model_without_judge_override(monkeypatch) -> None:
-    assert _eval_build_slugs(monkeypatch) == ["mistral:mistral-medium-latest"]
+    assert _eval_build_slugs(monkeypatch) == ["mistral:main"]
 
 
 def test_eval_builds_judge_from_derived_settings(monkeypatch) -> None:
     built = _eval_build_slugs(monkeypatch, AI_MODEL_JUDGE="mistral:mistral-large-latest")
-    assert built == ["mistral:mistral-medium-latest", "mistral:mistral-large-latest"]
+    assert built == ["mistral:main", "mistral:mistral-large-latest"]
 
 
 # --- Q6.3 batch/site resume across processes ---------------------------------------------------

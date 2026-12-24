@@ -15,10 +15,10 @@ instead.
    ```
    PERSONA_NAME=Anna
    THINQEE_KB_PATH=/app/examples/anna     # or your mounted knowledge/
-   AI_MODEL=mistral:mistral-medium-latest
+   AI_MODEL=mistral:mistral-small-latest
    AI_API_KEY=...                              # server-side only
    # AI_MODEL_JUDGE=mistral:mistral-large-latest  # optional: a different model grades the evals (ADR-016)
-   # AI_MODEL_FAST=mistral:mistral-small-latest   # optional: a small model for the gatekeeper hop
+   # AI_MODEL_FAST=…                              # optional: a small model for the gatekeeper hop
    # AI_MODEL_INTERVIEWER=…                       # optional: gap interview + draft notes (Q26)
    # AI_MODEL_LIBRARIAN=…                         # optional: ingest distil / synthesis (Q26)
    # AI_MODEL_DIGEST=…                            # optional: weekly digest clustering (Q26)
@@ -28,9 +28,27 @@ instead.
    THINQEE_OWNER_TOKEN=...                     # optional: unlocks the owner console at /console
    ```
 
-   The hosted default is `mistral:mistral-medium-latest` — cache-first + the daily budget make the
-   model choice a quality call, not a cost one. All `AI_MODEL_*` per-role overrides are optional
-   (ADR-016, Q26); unset, every role follows `AI_MODEL`.
+   The hosted default is `mistral:mistral-small-latest`: an answer takes two model calls while a
+   visitor waits, and this model reasons only when asked to. All `AI_MODEL_*` per-role overrides are
+   optional (ADR-016, Q26); unset, every role follows `AI_MODEL`.
+
+### Any OpenAI-compatible provider
+
+A provider without a slug of its own works through its endpoint. Scaleway in Paris, for example:
+
+```
+AI_BASE_URL=https://api.scaleway.ai/v1
+AI_MODEL=qwen3.5-397b-a17b     # the plain name, without a provider prefix
+AI_API_KEY=...
+AI_OUTPUT_MODE=json_schema     # it documents JSON schemas, but no way to force a tool call
+AI_REASONING_EFFORT=none       # a visitor is waiting
+AI_TEMPERATURE=0.2             # stay close to the notes
+AI_MAX_OUTPUT_TOKENS=700       # caps the price of a single answer
+```
+
+`thinqee doctor` tells you when one of these cannot work. Where a provider's company sits says nothing
+about where your visitors' questions are processed. With Mistral, for example, processing in the EU takes
+the regional endpoint `https://api.eu.mistral.ai`. Look it up before you write it into a privacy policy.
 
 ## Deploy
 
