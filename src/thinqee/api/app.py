@@ -263,8 +263,8 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
 
     def _notice(req: AskRequest, verdict: str, line: str) -> AskResponse:
         """A line about the service in place of an answer. Never cached, and nothing was rewritten."""
-        return AskResponse(answer=voice.line(line, kb, lang=req.lang or "en"), verdict=verdict,
-                           language=req.lang or "en", resolved_question=req.question)
+        text, language = voice.line_and_language(line, kb, req.lang)
+        return AskResponse(answer=text, verdict=verdict, language=language, resolved_question=req.question)
 
     async def answer(req: AskRequest, asker: str) -> AskResponse:
         """One question from one caller, through every guard. `/api/ask` and the remote MCP tools both

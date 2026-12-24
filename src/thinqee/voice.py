@@ -209,17 +209,24 @@ def line(key: str, kb: "KnowledgeBase | None" = None, lang: str | None = None) -
     A ``voice.yaml`` value may be a plain string (the documented default — a fork needs no migration)
     or a per-language mapping ``{en: …, de: …}`` (Q9.1, opt-in). When it is a mapping, ``lang`` picks
     the language, falling back to ``en`` then to any provided entry."""
+    return line_and_language(key, kb, lang)[0]
+
+
+def line_and_language(key: str, kb: "KnowledgeBase | None", lang: str | None) -> tuple[str, str]:
+    """:func:`line`, and the language it turned out to be in. Of a line without a language of its own only
+    the owner knows, so that one counts as what was asked for."""
     if key not in NEUTRAL:
         raise KeyError(f"unknown voice key {key!r}; known: {KEYS}")
+    asked_for = lang or "en"
     from_env = os.environ.get(_ENV_VAR[key])
     if from_env:
-        return from_env
+        return from_env, asked_for
     if kb is not None:
         from_kb = kb.voice.get(key)
         if isinstance(from_kb, dict):
-            picked = from_kb.get(lang) or from_kb.get("en") or next(iter(from_kb.values()), None)
-            if picked:
-                return str(picked)
+            for code in (asked_for, "en", *from_kb):
+                if from_kb.get(code):
+                    return str(from_kb[code]), str(code)
         elif from_kb:
-            return str(from_kb)
-    return (NEUTRAL_DE if lang == "de" else NEUTRAL)[key]
+            return str(from_kb), asked_for
+    return (NEUTRAL_DE[key], "de") if lang == "de" else (NEUTRAL[key], "en")

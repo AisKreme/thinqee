@@ -532,6 +532,13 @@ def test_a_vote_finds_its_answer_on_a_page_in_another_language(monkeypatch, tmp_
     assert [item["question_text"] for item in client.app.state.queue.pending()] == ["Retros?"]  # type: ignore[attr-defined]
 
 
+def test_a_line_in_english_says_that_it_is_english(monkeypatch, tmp_path, answer) -> None:
+    """A screen reader pronounces a line in the language the reply names. Nobody wrote a French one here."""
+    c = _client(monkeypatch, tmp_path, CountingAsk(answer), THINQEE_RATE_PER_MIN=0, THINQEE_RATE_BURST=0)
+    english, french = (c.post("/api/ask", json={"question": "x", "lang": lang}).json() for lang in ("en", "fr"))
+    assert french == english and french["language"] == "en"
+
+
 def test_a_regional_language_gets_the_lines_of_its_language(monkeypatch, tmp_path, answer) -> None:
     """Browsers say `de-DE`. The reply was English."""
     c = _client(monkeypatch, tmp_path, CountingAsk(answer), THINQEE_RATE_PER_MIN=0, THINQEE_RATE_BURST=0)
