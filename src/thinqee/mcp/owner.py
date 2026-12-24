@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 # Appended to the drafting tools: the write-boundary + the docs-vs-person-persona guardrail.
 _GUARD = (
@@ -24,6 +25,14 @@ _GUARD = (
     " sources you have; for a PERSON's persona draft ONLY from the interview answers — the knowledge"
     " source is the human, never invented."
 )
+
+
+IN_THE_CLEAR = "THINQEE_SERVER_URL is http://, so the owner token travels unencrypted. Use https://."
+
+
+def sent_in_the_clear(base_url: str) -> bool:
+    url = urlsplit(base_url)
+    return url.scheme == "http" and url.hostname not in ("localhost", "127.0.0.1", "::1")
 
 
 class OwnerBackend(Protocol):
@@ -58,7 +67,8 @@ class RemoteOwnerBackend:
 
     def _result(self, resp: Any, path: str) -> dict:
         # NEVER echo headers or the token — only the status code and the endpoint path.
-        if resp.status_code >= 400:
+        # A redirect counts as an error too: following it would hand the token to another address.
+        if resp.status_code >= 300:
             raise RuntimeError(f"owner API returned {resp.status_code} for {path}")
         return resp.json()
 

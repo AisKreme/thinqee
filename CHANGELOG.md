@@ -146,7 +146,8 @@ too: it used to compare an edit that was not committed yet with itself.
 
 `AI_REASONING_EFFORT`, `AI_TEMPERATURE` and `AI_MAX_OUTPUT_TOKENS` reach the model as written.
 `AI_OUTPUT_MODE=json_schema` is for endpoints that cannot be forced to call a tool. The three belong to
-`AI_MODEL`, so a role with a model of its own starts from that model's defaults. `thinqee doctor` and
+`AI_MODEL`, so a role with a model of its own starts from that model's defaults. `AI_MODEL_FAST` also holds for
+`thinqee mcp` and for the suggested questions answered at the start. `thinqee doctor` and
 the start of the server name a setting that cannot work, and a lean install names the missing extra
 again instead of crashing. `docs/deploy.md` shows how to use any OpenAI-compatible provider.
 
@@ -195,6 +196,11 @@ one message with the name of the file and the problem, and a byte order mark fro
 problem at all. A numeric setting with a typo stops the start with its name. `THINQEE_TRUST_PROXY=true`
 used to count as no proxy, so that all visitors shared one allowance.
 
+`thinqee serve` says when the example notes of `thinqee init` are still there. They are signed, so that a new
+workspace works, and visitors get answers from them. `thinqee mcp --owner` and `doctor` say when the owner
+token would travel over `http://`. A knowledge base that gets too large is told so in words, no longer with the
+number of a planning note.
+
 With an older Typer, such a traceback also printed the local variables, among them `AI_API_KEY`. If you
 have posted one anywhere, replace that key. No traceback shows local variables now, and the settings no
 longer print the key.
@@ -219,6 +225,8 @@ tables scroll by themselves, no longer the whole page.
 
 The widget, the favicon and the studio wear the face of your persona, also when the server is started from
 another folder. A `faces.json` with a mistake used to take the widget away without a word. The log says why.
+`thinqee face preview` showed the engine's face, whatever was in your workspace. It shows yours, and names a
+port that is taken.
 
 ### Every setting in one place
 

@@ -34,7 +34,7 @@ def warm_jobs(kb: "KnowledgeBase") -> list[tuple[str, str | None, str | None]]:
     return jobs
 
 
-def warm_cache(settings: "Settings", kb: "KnowledgeBase", model) -> tuple[int, int]:
+def warm_cache(settings: "Settings", kb: "KnowledgeBase", model, fast_model=None) -> tuple[int, int]:
     """Fill the answer cache with the chip questions. Returns ``(warmed, total)``.
 
     Mirrors the API's two-stage cache exactly (via the shared ``store_key``): a non-``site`` answer is
@@ -59,7 +59,8 @@ def warm_cache(settings: "Settings", kb: "KnowledgeBase", model) -> tuple[int, i
             key_page, key_pageless = key(question, page=page), key(question)
             if cache.get(key_page) is not None or cache.get(key_pageless) is not None:
                 continue
-            result = run_pipeline(question, kb, model, override_dir=settings.prompts_dir, page=page)
+            result = run_pipeline(question, kb, model, override_dir=settings.prompts_dir, page=page,
+                                  fast_model=fast_model)
         payload = _result_to_payload(result, kb=kb, base_url=base_url)
         cache.set(store_key(payload["lane"], key_page, key_pageless), payload)
         warmed += 1

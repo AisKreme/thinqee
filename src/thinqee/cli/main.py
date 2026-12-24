@@ -33,7 +33,7 @@ from typer.core import TyperGroup
 
 from thinqee import __version__
 from thinqee.config import ConfigError, get_settings
-from thinqee.kb.loader import KBValidationError, load_kb
+from thinqee.kb.loader import KBValidationError, load_kb, unfinished_files
 
 # The --help panels. A flat list of a dozen commands tells a newcomer nothing about which four they
 # actually need; these group them by the job they do.
@@ -173,7 +173,7 @@ def _lint_or_exit(kb) -> None:
         err_console.print(f"[bold red]Copyright lint failed.[/bold red]\n{joined}")
         raise typer.Exit(code=1)
     for warning in ladder_watch(kb):
-        err_console.print(f"[yellow]ladder-watch:[/yellow] {escape(warning)}")
+        err_console.print(f"[yellow]Size of the knowledge base:[/yellow] {escape(warning)}")
 
 
 def _face_text(faces, state: str, name: str, accent: str, ascii_only: bool) -> Text:
@@ -559,7 +559,7 @@ def serve(
     access_log: bool = typer.Option(
         False, "--access-log/--no-access-log", envvar="THINQEE_ACCESS_LOG",
         help="Log every request (incl. the visitor IP). Off by default — no visitor IP in the logs, "
-             "so no consent/retention duty for it (Q22). Error and startup logs are unaffected."),
+             "so no consent/retention duty for it. Error and startup logs are unaffected."),
     unresolved_days: int = typer.Option(180, min=1, envvar="THINQEE_UNRESOLVED_DAYS",
                                         help="Delete a question nobody has reviewed after this many days."),
     resolved_days: int = typer.Option(90, min=1, envvar="THINQEE_RESOLVED_DAYS",
@@ -589,6 +589,9 @@ def serve(
     kb = load_kb(settings.kb_path, persona_name=settings.persona_name,
                  prompt_version=settings.prompt_version)
     _lint_or_exit(kb)  # the checks that used to gate `build`; a bad KB never reaches the public
+    if files := unfinished_files(settings.kb_path):
+        err_console.print("[yellow]Visitors get answers from the example text of 'thinqee init'[/yellow], still in "
+                          f"{escape(', '.join(files))} (search for DELETE).")
     application = create_app(settings, kb=kb)
 
     _prune(settings.data_dir, unresolved_days, resolved_days)
@@ -638,7 +641,8 @@ def _start_warm_thread(settings, kb) -> None:
             from thinqee.api.warmup import warm_cache
             from thinqee.backend import build_model
 
-            warmed, total = warm_cache(settings, kb, build_model(settings))
+            model = build_model(settings)
+            warmed, total = warm_cache(settings, kb, model, _fast_model_or(settings, model))
             if total:
                 console.print(f"[dim]warmed {warmed}/{total} chip answers.[/dim]")
         except Exception as exc:  # noqa: BLE001 — warming is an optimisation, never a boot blocker
@@ -664,6 +668,7 @@ def mcp(
     kb = load_kb(settings.kb_path, persona_name=settings.persona_name,
                  prompt_version=settings.prompt_version)
     model = _load_model_or_exit(settings)
+    fast_model = _fast_model_or(settings, model)
     try:
         from thinqee.mcp.server import build_mcp_server
     except ImportError:
@@ -676,7 +681,7 @@ def mcp(
     override_dir = settings.prompts_dir
 
     def answer_fn(question: str, mode: str):
-        return run_pipeline(question, kb, model, override_dir=override_dir, mode=mode)
+        return run_pipeline(question, kb, model, override_dir=override_dir, mode=mode, fast_model=fast_model)
 
     if owner:
         server = _build_owner_mcp(settings, kb, answer_fn)
@@ -689,7 +694,8 @@ def _build_owner_mcp(settings, kb, answer_fn):
     """Choose the owner backend (remote if THINQEE_SERVER_URL is set, else local) and build the server."""
     import os
 
-    from thinqee.mcp.owner import LocalOwnerBackend, RemoteOwnerBackend, build_owner_mcp_server
+    from thinqee.mcp.owner import IN_THE_CLEAR, LocalOwnerBackend, RemoteOwnerBackend, build_owner_mcp_server, \
+        sent_in_the_clear
 
     server_url = os.environ.get("THINQEE_SERVER_URL", "").strip()
     if server_url:
@@ -700,6 +706,8 @@ def _build_owner_mcp(settings, kb, answer_fn):
                 "Set it to your deployment's owner token (the one you sign in to /console with), "
                 "or unset THINQEE_SERVER_URL to work the local queue.db instead.")
             raise typer.Exit(code=1)
+        if sent_in_the_clear(server_url):
+            err_console.print(f"[yellow]{IN_THE_CLEAR}[/yellow]")
         backend = RemoteOwnerBackend(server_url, token)
     else:
         backend = LocalOwnerBackend(settings, kb)
@@ -956,20 +964,27 @@ def face_preview(
     """Serve the Qee studio offline: tune the face, theme and layout; preview both skins; export
     faces.json + the versioned embed snippet — all without a server or model (the fetch-shim fills in)."""
     import functools
-    import http.server
-    import socketserver
+    import tempfile
+    from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-    directory = str(Path(__file__).resolve().parents[1] / "face")
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=directory)
-    with socketserver.TCPServer(("127.0.0.1", port), handler) as httpd:
-        console.print(
-            f"[green]qee[/green] studio (tune · preview · export) → "
-            f"[cyan]http://127.0.0.1:{port}/studio.html[/cyan]  [dim](Ctrl-C to stop)[/dim]"
-        )
+    from thinqee.face.widget import write_preview
+
+    with tempfile.TemporaryDirectory() as folder:
+        write_preview(Path(folder))
         try:
-            httpd.serve_forever()
-        except KeyboardInterrupt:
-            console.print("\n[dim]preview stopped.[/dim]")
+            httpd = ThreadingHTTPServer(("127.0.0.1", port),
+                                        functools.partial(SimpleHTTPRequestHandler, directory=folder))
+        except OSError as exc:
+            raise ConfigError(f"Cannot use port {port}: {exc.strerror}. Name another one with --port.") from exc
+        with httpd:
+            console.print(
+                f"[green]qee[/green] studio (tune · preview · export) → "
+                f"[cyan]http://127.0.0.1:{httpd.server_port}/studio.html[/cyan]  [dim](Ctrl-C to stop)[/dim]"
+            )
+            try:
+                httpd.serve_forever()
+            except KeyboardInterrupt:
+                console.print("\n[dim]preview stopped.[/dim]")
 
 
 @queue_app.command("promote")

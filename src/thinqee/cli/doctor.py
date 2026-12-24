@@ -184,9 +184,9 @@ def _check_lint(r: _Report, kb) -> None:
     if errors:
         r.line(_FAIL, "copyright lint", "; ".join(errors[:2]))
     else:
-        warnings = ladder_watch(kb)
-        r.line(_WARN if warnings else _OK, "copyright lint",
-               warnings[0] if warnings else "clean · retrieval still fits in the context")
+        r.line(_OK, "copyright lint", "clean")
+    warnings = ladder_watch(kb)
+    r.line(_WARN if warnings else _OK, "size", " ".join(warnings) or "the notes still fit into a question")
 
 
 def _check_examples(r: _Report, settings) -> None:
@@ -229,6 +229,10 @@ def _check_owner_mcp(r: _Report) -> None:
     if not server_url and not token:
         return  # no owner-MCP context — nothing to report
     if server_url:
+        from thinqee.mcp.owner import IN_THE_CLEAR, sent_in_the_clear
+
+        if sent_in_the_clear(server_url):
+            r.line(_WARN, "owner token", IN_THE_CLEAR)
         r.line(_OK if token else _FAIL, "owner MCP (remote)",
                f"{server_url} · token set" if token
                else f"{server_url} · THINQEE_OWNER_TOKEN missing — 'thinqee mcp --owner' will fail")

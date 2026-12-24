@@ -12,6 +12,7 @@ import hashlib
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -121,6 +122,14 @@ def test_token_never_appears_in_errors_or_logs(monkeypatch, tmp_path) -> None:
         bad.queue_list("pending")                    # 401 → clean RuntimeError, no token echoed
     msg = str(ei.value)
     assert "the-wrong-token" not in msg and TOKEN not in msg and "401" in msg
+
+
+def test_a_server_that_redirects_is_an_error_with_a_number() -> None:
+    """`http://` often ends in one. Following it would send the token a second time, to another address."""
+    client = httpx.Client(base_url="http://test", transport=httpx.MockTransport(
+        lambda request: httpx.Response(301, headers={"location": "https://test/"})))
+    with pytest.raises(RuntimeError, match="301"):
+        RemoteOwnerBackend("http://test", TOKEN, client=client).queue_list("pending")
 
 
 # --- local backend: reads the queue.db, drafts in-process, never writes the KB -----------------

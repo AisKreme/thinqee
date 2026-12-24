@@ -11,10 +11,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 from pathlib import Path
 
 from thinqee.appshell import SHELL_CSS, studio_header  # the shared navbar, imported downward
-from thinqee.face.schema import Faces, load_faces
+from thinqee.face.schema import Faces, load_faces, resolve_faces_path
 from thinqee.face.svg import render_widget_svg, widget_spec
 
 MARK_BEGIN = "<!-- qee:begin -->"
@@ -134,6 +135,16 @@ def rendered_bundle(faces: Faces | None = None) -> str:
     """The bundle assembled from the resolved faces.json — for serve-time theming (a fork's workspace
     faces.json themes its own widget). Same builder as the CLI bake; no second SVG path."""
     return build_bundle(faces)
+
+
+def write_preview(directory: Path) -> None:
+    """The offline studio as a folder of files, wearing the face of the workspace."""
+    faces = load_faces()
+    shutil.copytree(_FACE_DIR, directory, ignore=shutil.ignore_patterns("*.py", "__pycache__"), dirs_exist_ok=True)
+    studio = bake_studio(STUDIO_HTML.read_text(encoding="utf-8"), faces)
+    (directory / "faces.json").write_bytes(resolve_faces_path().read_bytes())
+    (directory / "widget.js").write_text(build_bundle(faces), encoding="utf-8")
+    (directory / "studio.html").write_text(studio, encoding="utf-8")
 
 
 def bundle_etag(bundle: str) -> str:

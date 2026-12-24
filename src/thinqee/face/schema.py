@@ -180,7 +180,7 @@ class Cli(BaseModel):
     """
 
     model_config = ConfigDict(extra="allow")
-    __pydantic_extra__: dict[str, _Kaomoji] = Field(init=False)
+    __pydantic_extra__: dict[str, _Kaomoji] = Field(init=False)  # pyright: ignore[reportIncompatibleVariableOverride]
     ascii_fallback: dict[str, _Kaomoji]
 
 

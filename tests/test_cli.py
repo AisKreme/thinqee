@@ -493,7 +493,7 @@ def test_env_example_ships_privacy_note_text() -> None:
     """Both the root .env.example and a fresh scaffold ship the pre-formulated privacy notice."""
     from thinqee.scaffold import _ENV_EXAMPLE
 
-    expected = "THINQEE_PRIVACY_NOTE=Questions are stored without personal identifiers"
+    expected = "THINQEE_PRIVACY_NOTE=Questions without an answer are stored"
     assert expected in (ROOT / ".env.example").read_text(encoding="utf-8")
     assert expected in _ENV_EXAMPLE  # the scaffolded instance ships it too
 
@@ -894,3 +894,74 @@ def test_no_error_report_can_show_the_api_key(monkeypatch) -> None:
     monkeypatch.setenv("AI_API_KEY", "sk-secret")
     assert "sk-secret" not in repr(get_settings())
     assert app.pretty_exceptions_show_locals is False
+
+
+def test_the_local_mcp_server_uses_the_fast_model_like_every_other_way_to_ask(workspace, monkeypatch) -> None:
+    import asyncio
+
+    from mcp.server.mcpserver import MCPServer
+
+    asked: dict = {}
+    monkeypatch.setenv("AI_MODEL_FAST", "mistral:small")
+    monkeypatch.setattr("thinqee.backend.build_model", lambda settings: settings.model)
+    monkeypatch.setattr("thinqee.agents.pipeline.ask", lambda *args, **kwargs: asked.update(kwargs))
+    monkeypatch.setattr(MCPServer, "run",
+                        lambda self, transport: asyncio.run(self.call_tool("ask", {"question": "How?"})))
+    runner.invoke(app, ["mcp"], catch_exceptions=False)
+    assert asked["fast_model"] == "mistral:small"
+
+
+@pytest.mark.parametrize("server, warned", [
+    ("http://ask.example.org", True), ("https://ask.example.org", False), ("http://localhost:8000", False),
+])
+def test_the_owner_token_is_not_sent_in_the_clear_without_a_word(workspace, monkeypatch, server, warned) -> None:
+    from mcp.server.mcpserver import MCPServer
+
+    monkeypatch.setenv("THINQEE_SERVER_URL", server)
+    monkeypatch.setenv("THINQEE_OWNER_TOKEN", "t" * 32)
+    monkeypatch.setattr("thinqee.backend.build_model", lambda settings: settings.model)
+    monkeypatch.setattr(MCPServer, "run", lambda self, transport: None)
+    for command in (["mcp", "--owner"], ["doctor"]):
+        assert ("unencrypted" in runner.invoke(app, command).output) == warned, command
+
+
+def test_serve_says_that_the_example_notes_are_still_there(workspace) -> None:
+    """They are signed, so that a new workspace works. A visitor would get an answer from them."""
+    notes = [*workspace.glob("knowledge/*/*.md"), workspace / "knowledge/values.md"]
+    assert "example-method.md" in " ".join(runner.invoke(app, ["serve", "--no-warm"]).output.split())
+    for file in (*notes, *workspace.glob("knowledge/*.*")):
+        file.write_text(file.read_text(encoding="utf-8").replace("DELETE", "DONE"), encoding="utf-8")
+    assert "thinqee init" not in runner.invoke(app, ["serve", "--no-warm"]).output
+
+
+def test_the_offline_studio_wears_your_face(workspace, monkeypatch) -> None:
+    import json
+    from socketserver import BaseServer
+
+    seen: dict[str, str] = {}
+
+    def look(server) -> None:
+        folder = Path(server.RequestHandlerClass.keywords["directory"])
+        seen.update({file.name: file.read_text(encoding="utf-8") for file in folder.iterdir()})
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(BaseServer, "serve_forever", look)
+    face = json.loads((workspace / "faces.json").read_text(encoding="utf-8"))
+    face["tokens"]["accent"] = "#123456"
+    (workspace / "faces.json").write_text(json.dumps(face), encoding="utf-8")
+    r = runner.invoke(app, ["face", "preview", "--port", "0"], catch_exceptions=False)
+    assert r.exit_code == 0, r.output
+    for file in ("faces.json", "widget.js", "studio.html"):
+        assert "#123456" in seen[file], file
+    assert not [name for name in seen if name.endswith(".py")]
+
+
+def test_a_taken_port_is_named(workspace) -> None:
+    import socket
+
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = taken.getsockname()[1]
+        r = runner.invoke(app, ["face", "preview", "--port", str(port)])
+    assert r.exit_code == 1 and str(port) in r.output and "--port" in r.output

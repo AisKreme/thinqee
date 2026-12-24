@@ -54,11 +54,10 @@ AI_MODEL=mistral-small
 # Optional: your voice for the fixed injection/empty refusal (else an engine-neutral default).
 # THINQEE_DECLINE_LINE=I only answer from my own signed notes.
 
-# Recommended for any public deployment: a short, visible privacy notice under the widget. Uncomment
-# one (a per-embed `privacy` attribute can still override it). A text for your privacy policy:
-# https://github.com/AisKreme/thinqee/blob/main/docs/privacy-annex.md
-# THINQEE_PRIVACY_NOTE=Questions are stored without personal identifiers to improve the knowledge base — please enter no personal data.
-# THINQEE_PRIVACY_NOTE=Fragen werden ohne Personenbezug gespeichert, um die Wissensbasis zu verbessern — bitte keine personenbezogenen Daten eingeben.
+# Recommended for any public deployment: a short, visible privacy notice under the widget. Every visitor sees
+# this one text. For one per language, set `privacy` under `ui:` in knowledge/voice.yaml instead. A text for your
+# privacy policy: https://github.com/AisKreme/thinqee/blob/main/docs/privacy-annex.md
+# THINQEE_PRIVACY_NOTE=Questions without an answer are stored to improve the notes, without saying who asked. Please enter no personal data.
 
 # Optional: unlocks the owner console on your deployment's "/" — sign in there to see the questions
 # your notes could not answer. Without this variable those routes are not registered at all.
