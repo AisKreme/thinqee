@@ -46,6 +46,12 @@ const QeeCore = (function () {
       if (text) el.tagName === "LABEL" ? el.textContent = text : el.setAttribute("aria-label", text);
     }
   }
+  function marked(d, html) {
+    if (d.verdict !== "answer") return html;
+    return '<div itemscope itemtype="https://schema.org/Answer"><link itemprop="digitalSourceType"'
+      + ' href="https://schema.org/TrainedAlgorithmicMediaDigitalSource">'
+      + `<div itemprop="text">${html}</div></div>`;
+  }
   function mountFace(root) {
     const svg = root.querySelector(".qee");
     const specEl = root.querySelector("#qee-spec");
@@ -113,10 +119,10 @@ const QeeCore = (function () {
       destroy() { running = false; clearTimeout(idleTimer); removeEventListener("pointermove", onMove); },
     };
   }
-  return { protocol, mountFace, localize, STATE_FOR_VERDICT };
+  return { protocol, mountFace, localize, marked, STATE_FOR_VERDICT };
 })();
 (function () {
-  const { protocol, mountFace, localize } = QeeCore;
+  const { protocol, mountFace, localize, marked } = QeeCore;
   const CSS = `
 :host {
   --qee-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -342,7 +348,7 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 6px; overflo
         <button type="button" class="fb-b" data-fb="down" aria-label="${esc(this._t.unhelpful)}"><i class="fb-i down"></i></button>
         <span class="fb-msg" data-fb-msg></span></div>` : "";
       return `<div class="card">${badge}
-        <div class="answer" lang="${esc(d.language || this._lang)}">${this._body(d.answer)}</div>
+        <div class="answer" lang="${esc(d.language || this._lang)}">${marked(d, this._body(d.answer))}</div>
         <div class="meta">${meta}${mailto}</div>${fb}</div>`;
     }
     _body(text) {
@@ -359,7 +365,7 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 6px; overflo
   if (!customElements.get("qee-terminal")) customElements.define("qee-terminal", QeeTerminal);
 })();
 (function () {
-  const { protocol, mountFace, localize } = QeeCore;
+  const { protocol, mountFace, localize, marked } = QeeCore;
   const PANEL_OFF = "translateY(12px) scale(.96)";   // the open/close morph's away-state (rise + slight scale)
   const CSS = `
 :host {
@@ -890,7 +896,7 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 8px; overflo
         <button type="button" class="fb-b" data-fb="up" aria-label="${esc(this._t.helpful)}"><i class="fb-i up"></i></button>
         <button type="button" class="fb-b" data-fb="down" aria-label="${esc(this._t.unhelpful)}"><i class="fb-i down"></i></button>
         <span class="fb-msg" data-fb-msg></span></div>` : "";
-      return `${badge}${understood}<div class="answer" lang="${esc(d.language || this._lang)}">${this._body(d.answer)}</div>
+      return `${badge}${understood}<div class="answer" lang="${esc(d.language || this._lang)}">${marked(d, this._body(d.answer))}</div>
         <div class="meta">${this._sources(d)}${mailto}</div>${fb}`;
     }
     _sources(d) {

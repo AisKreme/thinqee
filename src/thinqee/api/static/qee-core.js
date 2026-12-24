@@ -65,6 +65,15 @@ const QeeCore = (function () {
     }
   }
 
+  // EU AI Act Art. 50(2): what a model wrote says so to machines too, in the terms of schema.org. A person wrote
+  // the other lines. `html` is the skin's, already escaped.
+  function marked(d, html) {
+    if (d.verdict !== "answer") return html;
+    return '<div itemscope itemtype="https://schema.org/Answer"><link itemprop="digitalSourceType"'
+      + ' href="https://schema.org/TrainedAlgorithmicMediaDigitalSource">'
+      + `<div itemprop="text">${html}</div></div>`;
+  }
+
   // Mount the face inside a root (a ShadowRoot or Document). Returns a per-instance controller. The face
   // is decoration: whatever it expresses also stands next to it as text.
   function mountFace(root) {
@@ -148,5 +157,5 @@ const QeeCore = (function () {
     };
   }
 
-  return { protocol, mountFace, localize, STATE_FOR_VERDICT };
+  return { protocol, mountFace, localize, marked, STATE_FOR_VERDICT };
 })();

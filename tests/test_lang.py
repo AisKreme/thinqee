@@ -198,11 +198,11 @@ def test_privacy_screen_does_not_over_block_neighbours() -> None:
         assert _screen(q) is None, q
 
 
-def test_privacy_regexes_cover_en_and_de() -> None:
-    joined = " ".join(p.pattern for p, _ in lang.privacy_regexes())
-    reasons = {r for _, r in lang.privacy_regexes()}
+def test_reserved_regexes_cover_en_and_de() -> None:
+    joined = " ".join(p.pattern for p, _ in lang.reserved_regexes())
+    reasons = {r for _, r in lang.reserved_regexes()}
     assert "other people" in joined and "entwickler" in joined      # EN + DE both compiled
-    assert reasons == {"third_party", "private"}
+    assert reasons == {"third_party", "private", "ai"}
 
 
 def test_kb_can_extend_privacy_patterns() -> None:

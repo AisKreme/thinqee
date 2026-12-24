@@ -1,9 +1,9 @@
 /* qee-chat.js — the corner-chat skin as a Shadow-DOM custom element. Like the terminal skin it consumes
-   the shared core ONLY through the QeeCore interface (protocol + mountFace + localize); the core
+   the shared core ONLY through the QeeCore interface (protocol + mountFace + localize + marked); the core
    is never touched (the Q4.4 seam). All DOM is scoped to this.shadowRoot. The face block is injected
    between the markers below by `thinqee face build-widget` and reused twice (launcher + panel header). */
 (function () {
-  const { protocol, mountFace, localize } = QeeCore;
+  const { protocol, mountFace, localize, marked } = QeeCore;
   const PANEL_OFF = "translateY(12px) scale(.96)";   // the open/close morph's away-state (rise + slight scale)
 
   const CSS = `
@@ -657,7 +657,7 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 8px; overflo
         <button type="button" class="fb-b" data-fb="up" aria-label="${esc(this._t.helpful)}"><i class="fb-i up"></i></button>
         <button type="button" class="fb-b" data-fb="down" aria-label="${esc(this._t.unhelpful)}"><i class="fb-i down"></i></button>
         <span class="fb-msg" data-fb-msg></span></div>` : "";
-      return `${badge}${understood}<div class="answer" lang="${esc(d.language || this._lang)}">${this._body(d.answer)}</div>
+      return `${badge}${understood}<div class="answer" lang="${esc(d.language || this._lang)}">${marked(d, this._body(d.answer))}</div>
         <div class="meta">${this._sources(d)}${mailto}</div>${fb}`;
     }
 

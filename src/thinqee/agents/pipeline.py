@@ -29,9 +29,10 @@ if TYPE_CHECKING:
 # refuse them — it may route a greeting or gibberish into a lane and answer from a superficially
 # matching note (a misroute the review reproduced). third_party/private (Slice 1, ADR-026) join them:
 # a privacy refusal must not ride on the model's mood (axiom 3), so the deterministic screen's hits are
-# honored here with their own in-voice decline line rather than fed to the answerer.
+# honored here with their own in-voice decline line rather than fed to the answerer. "ai" (does a machine
+# answer?) as well: an answerer that speaks as the persona has said it is human.
 _DETERMINISTIC_DECLINE_REASONS = {"injection", "empty", "too_long", "smalltalk", "gibberish",
-                                  "third_party", "private"}
+                                  "third_party", "private", "ai"}
 # Reason → the voice.yaml key for its in-voice decline line (everything else uses the generic one).
 _PRIVACY_VOICE = {"third_party": "decline_third_party", "private": "decline_private"}
 _QUOTES = "\"“”„«»"
@@ -39,9 +40,12 @@ _QUOTES = "\"“”„«»"
 
 def _decline_line(reason: str | None, question: str, kb: KnowledgeBase) -> str:
     """The in-voice decline line for a deterministic decline, in the question's language. Privacy
-    reasons get their own line; everything else gets the generic ``decline_line``."""
-    key = _PRIVACY_VOICE.get(reason or "", "decline_line")
-    return voice.line(key, kb, lang=voice.detect_language(question, kb))
+    reasons get their own line, "are you an AI?" the notice every visitor has already read; everything
+    else gets the generic ``decline_line``."""
+    language = voice.detect_language(question, kb)
+    if reason == "ai":
+        return voice.ui_strings(kb, language)["ai_notice"]
+    return voice.line(_PRIVACY_VOICE.get(reason or "", "decline_line"), kb, lang=language)
 
 
 def _language(verdict: str, reported: str, question: str, kb: KnowledgeBase) -> str:

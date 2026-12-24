@@ -1,8 +1,9 @@
 /* qee-terminal.js — the terminal skin as a Shadow-DOM custom element. It consumes the shared core ONLY
-   through the QeeCore interface (protocol + mountFace + localize). All DOM is scoped to this.shadowRoot; nothing
-   leaks in or out. The face block is injected between the markers below by `thinqee face build-widget`. */
+   through the QeeCore interface (protocol + mountFace + localize + marked). All DOM is scoped to
+   this.shadowRoot; nothing leaks in or out. The face block is injected between the markers below by
+   `thinqee face build-widget`. */
 (function () {
-  const { protocol, mountFace, localize } = QeeCore;
+  const { protocol, mountFace, localize, marked } = QeeCore;
 
   const CSS = `
 :host {
@@ -278,7 +279,7 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 6px; overflo
         <button type="button" class="fb-b" data-fb="down" aria-label="${esc(this._t.unhelpful)}"><i class="fb-i down"></i></button>
         <span class="fb-msg" data-fb-msg></span></div>` : "";
       return `<div class="card">${badge}
-        <div class="answer" lang="${esc(d.language || this._lang)}">${this._body(d.answer)}</div>
+        <div class="answer" lang="${esc(d.language || this._lang)}">${marked(d, this._body(d.answer))}</div>
         <div class="meta">${meta}${mailto}</div>${fb}</div>`;
     }
 

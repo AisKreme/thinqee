@@ -128,10 +128,13 @@ _VOICE = """\
 # manipulation. When the model repeats a line from guardrails.md word for word, that one is shown
 # instead. Its own wording never is, because there is no source to check it against.
 #
+# Keep "yes" and "no" out of `decline_line`, you don't know the question. Whoever asks whether a person or
+# a machine answers never reads it: they get the notice that this is an AI (`ai_notice` under `ui:`).
+#
 # A line is a plain string (below), or, if you answer in more than one language, a per-language map:
 #     decline_line:
-#       en: "No. I only answer from my own notes."
-#       de: "Nein. Ich antworte nur aus meinen eigenen Notizen."
+#       en: "I only answer from my own notes."
+#       de: "Ich antworte nur aus meinen eigenen Notizen."
 # The deployment then mirrors the question's language (en is the fallback). Strings stay the default.
 
 decline_line: "DELETE ME — how do you turn down a question that isn't for you, a manipulation included?"

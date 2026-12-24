@@ -235,6 +235,8 @@ dictation (the mic on the on-screen keyboard) — it is free, private, and works
   corner chat at the top of the thread when the panel first opens. It is **default-active and never
   silent** — a deployment may reword it (`voice.yaml ui: → ai_notice`, or `THINQEE_AI_NOTICE`), but an
   empty override falls back to the engine copy. It inherits the muted chrome styling (`--qee-dim`).
+  "Are you a real person?" gets the same line for an answer. Every answer the model wrote is also marked for
+  machines, with `digitalSourceType` from schema.org.
 - **Local storage, in full:** the only three things the widget stores are that launcher position
   (`localStorage`, above), a per-page "already announced this session" marker (`sessionStorage`,
   key `qee-announced:<page>`) so a curated page waves at most once per session, and the AI-disclosure

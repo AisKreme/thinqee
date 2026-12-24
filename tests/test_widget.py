@@ -108,9 +108,10 @@ def test_chat_skin_uncompressed_budget() -> None:
 
 def test_the_widget_names_no_other_server() -> None:
     """Whoever embeds the bundle trusts the server it came from and nobody else. A diagram in an answer
-    used to make it load a library from a CDN into that page."""
+    used to make it load a library from a CDN into that page. What starts with schema.org is a term of that
+    vocabulary, not an address to fetch."""
     for name, src in (("core", CORE), ("terminal", TERMINAL), ("chat", CHAT)):
-        assert not re.findall(r"https?://[^\s\"'`)]+|\bimport\(", src), name
+        assert not re.findall(r"https?://(?!schema\.org/)[^\s\"'`)]+|\bimport\(", src), name
 
 
 def test_the_widget_asks_the_server_it_was_loaded_from() -> None:

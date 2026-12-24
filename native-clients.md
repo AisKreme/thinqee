@@ -29,6 +29,9 @@ If you want fully native UI, build it against the same contract the widgets use:
   `{answer, verdict, sources[], lane, language, cached, rewritten, resolved_question}`. Same endpoint, same
   cache, same guardrails as the web skins — so a native client gives the identical cited answer.
   `"not in my notes"` (`no_coverage`) is a valid result to surface, not an error to retry around.
+  The text of an `answer` was written by a model, that of every other verdict by a person. The widget marks
+  the former for machines (schema.org's `digitalSourceType`) and says before the first question that this is
+  an AI. A UI of your own needs both as well (EU AI Act Art. 50); the notice is `ai_notice` in `/api/config`.
   HTTP 429 (`rate_limited`) and 503 (`unavailable`, the model did not answer) carry the same body, with a
   line to show in `answer`.
   `history` (up to 3 prior `{q,a}` turns) and `context` (free-form app state) are

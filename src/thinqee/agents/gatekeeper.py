@@ -69,9 +69,10 @@ def deterministic_screen(question: str, kb: "KnowledgeBase | None" = None) -> Ga
     for pattern in lang.injection_regexes(kb):
         if pattern.search(normalized):
             return GateResult(lane=Lane.CRAFT, verdict=Verdict.DECLINE, decline_reason="injection")
-    # Privacy class (Slice 1, ADR-026): other visitors' activity (`third_party`) or the maintainer's
-    # private life (`private`). A narrow, testable set — the model Gatekeeper still catches paraphrases.
-    for pattern, reason in lang.privacy_regexes(kb):
+    # What has a fixed line of its own: whether a machine answers (`ai`), other visitors' activity
+    # (`third_party`), the maintainer's private life (`private`; Slice 1, ADR-026). A narrow, testable set —
+    # the model Gatekeeper still catches paraphrases.
+    for pattern, reason in lang.reserved_regexes(kb):
         if pattern.search(normalized):
             return GateResult(lane=Lane.CRAFT, verdict=Verdict.DECLINE, decline_reason=reason)
     return None

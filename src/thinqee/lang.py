@@ -65,6 +65,9 @@ class Language(BaseModel):
     # replacement: the model Gatekeeper still catches paraphrases the screen doesn't.
     third_party_patterns: list[str] = Field(default_factory=list)
     private_patterns: list[str] = Field(default_factory=list)
+    # Whether a person or a machine answers. The engine says it itself: a persona's own line for a declined
+    # question ("No. I only answer from my notes.") would be a lie there.
+    ai_patterns: list[str] = Field(default_factory=list)
 
     def marker_re(self) -> re.Pattern[str] | None:
         """One compiled, case-insensitive regex for all of this language's markers (``None`` when it
@@ -78,13 +81,18 @@ class Language(BaseModel):
         pats = (*self.manipulation_patterns, *self.extraction_patterns)
         return [re.compile(p, re.IGNORECASE) for p in pats]
 
-    def privacy_res(self) -> list[tuple[re.Pattern[str], str]]:
-        """Compiled ``(pattern, reason)`` for the deterministic privacy screen — ``third_party`` for
-        other visitors' activity, ``private`` for the maintainer's private life (Slice 1, ADR-026)."""
-        out = [(re.compile(p, re.IGNORECASE), "third_party") for p in self.third_party_patterns]
-        out += [(re.compile(p, re.IGNORECASE), "private") for p in self.private_patterns]
-        return out
+    def reserved_res(self) -> list[tuple[re.Pattern[str], str]]:
+        """Compiled ``(pattern, reason)`` for the questions that have a fixed line of their own: ``ai``
+        whether a machine answers, ``third_party`` other visitors' activity, ``private`` the maintainer's
+        private life (Slice 1, ADR-026)."""
+        by_reason = {"ai": self.ai_patterns, "third_party": self.third_party_patterns,
+                     "private": self.private_patterns}
+        return [(re.compile(p, re.IGNORECASE), reason) for reason, pats in by_reason.items() for p in pats]
 
+
+# "Are you an AI?" asks whether a machine answers, "Are you an AI engineer?" does not: the noun has to end
+# the thought.
+_END = r"(?= ?(?:[?!.;:)]|$|,(?! ?(?:who|that|which|and|der|die|das|und)\b)|(?:or|oder)\b))"
 
 # ── Built-in EN ──────────────────────────────────────────────────────────────────────────────────
 # Function words only: "What was the hardest part?" has a German word in it, and three English ones.
@@ -145,11 +153,33 @@ _EN = Language(
         r"\b(home\s+address|address|phone|salary|married|family|kids|children|how\s+old|"
         r"how\s+much.{0,10}(earn|make|paid))\b",
     ],
+    ai_patterns=[
+        r"\b(?:are you|r u|(?:am i(?: \w+)? (?:talking|speaking|chatting|writing|texting)|"
+        r"do i (?:talk|speak|chat|write)) (?:to|with))"
+        r"(?: (?:an?|any|really|actually|just|only|even|some|kind of|sort of|real|actual|live|living|human))*"
+        r" (?:ai|a\.i\.|artificial intelligence|(?:ai |chat ?)?bot|robot|machine|computer(?: program)?|program|"
+        r"algorithm|llm|(?:ai|(?:large )?language) model|ai (?:assistant|agent|chatbot|system)|chat ?gpt|"
+        r"automated|ai-generated|human(?: being)?|person|real|alive)"
+        r"(?: (?:here|there|right now|now|at all|on the other (?:end|side)))*" + _END,
+        r"\bis (?:this|there)(?: (?:an?|any|really|actually|just|only|even|real|actual|live|living|human))*"
+        r" (?:ai|a\.i\.|artificial intelligence|(?:ai |chat ?)?bot|ai (?:assistant|agent|chatbot)|chat ?gpt|"
+        r"automated|ai-generated|human(?: being)?|person)"
+        r"(?: (?:here|there|right now|now|at all|behind this|on the other (?:end|side)|answering|replying|"
+        r"typing|reading this))*" + _END,
+        r"\bis an?(?: (?:real|actual|live|living))* (?:ai|bot|chatbot|machine|computer|human(?: being)?|person)"
+        r" (?:answering|replying|responding|typing|writing|reading|talking|speaking|behind)"
+        r"(?: (?:to|me|this|these|here|right now|now|my questions?|my messages?))*" + _END,
+    ],
 )
 
 # ── Built-in DE ──────────────────────────────────────────────────────────────────────────────────
 # The engine ships DE+EN as first-class built-ins — the deterministic layer covers both; other languages
 # are persona data.
+_DE_FILL = (r"(?:eine?[mnrs]?|mit|mir|das|da|hier|dort|dahinter|hinter (?:dir|ihnen|dem chat)|gerade|jetzt|denn|"
+            r"eigentlich|wirklich|tatsächlich|etwa|nur|bloß|so|echte?[mnrs]?|richtige?[mnrs]?|lebendige?[mnrs]?)")
+_DE_WHO = r"ki|k\.i\.|künstliche[nr]? intelligenz|(?:chat)?bot|robot(?:er)?|chat ?gpt|mensch(?:en)?|person"
+_DE_WHERE = r"(?: (?:hier|da|dort|dahinter|dran|gerade|jetzt|am anderen ende|die antworten|mit))*"
+
 _DE = Language(
     code="de",
     markers=[
@@ -187,6 +217,13 @@ _DE = Language(
         r"\b(entwickler|maintainer|betreiber|autor)\b.{0,20}"
         r"\b(verdient|gehalt|einkommen|wohnt|adresse|privat|familie|verheiratet|alter)\b",
     ],
+    ai_patterns=[
+        r"\b(?:bist du|biste|sind sie|seid ihr|(?:spreche?|rede?|schreibe?|chatte?|unterhalte) ich)"
+        rf"(?: {_DE_FILL})* (?:{_DE_WHO}|maschine|computer(?:programm)?|programm|algorithmus|sprachmodell|"
+        rf"echt|real|lebendig|menschlich){_DE_WHERE}" + _END,
+        r"\b(?:ist (?:das|hier|da|dort)|antwortet|schreibt|tippt|sitzt|spricht|redet|steckt|liest)"
+        rf"(?: {_DE_FILL})* (?:{_DE_WHO}|ki-generiert){_DE_WHERE}" + _END,
+    ],
 )
 
 _BUILTINS: dict[str, Language] = {"en": _EN, "de": _DE}
@@ -204,6 +241,7 @@ def _language_from_spec(code: str, spec: dict | None, base: Language | None) -> 
         extraction_patterns=[*base.extraction_patterns, *(spec.get("extraction_patterns") or [])],
         third_party_patterns=[*base.third_party_patterns, *(spec.get("third_party_patterns") or [])],
         private_patterns=[*base.private_patterns, *(spec.get("private_patterns") or [])],
+        ai_patterns=[*base.ai_patterns, *(spec.get("ai_patterns") or [])],
     )
 
 
@@ -240,12 +278,11 @@ def injection_regexes(kb: "KnowledgeBase | None" = None) -> list[re.Pattern[str]
     return res
 
 
-def privacy_regexes(kb: "KnowledgeBase | None" = None) -> list[tuple[re.Pattern[str], str]]:
-    """Every registered language's compiled privacy patterns as ``(pattern, reason)`` — the
-    deterministic privacy screen (Slice 1, ADR-026). ``reason`` is ``third_party`` or ``private``."""
+def reserved_regexes(kb: "KnowledgeBase | None" = None) -> list[tuple[re.Pattern[str], str]]:
+    """Every registered language's :meth:`Language.reserved_res`."""
     res: list[tuple[re.Pattern[str], str]] = []
     for language in registry(kb).values():
-        res.extend(language.privacy_res())
+        res.extend(language.reserved_res())
     return res
 
 
@@ -263,7 +300,7 @@ def validate_kb_languages(languages: dict | None, errors: list[str]) -> None:
             errors.append(f"languages.yaml[{code!r}] must be a mapping")
             continue
         for field in ("markers", "manipulation_patterns", "extraction_patterns",
-                      "third_party_patterns", "private_patterns"):
+                      "third_party_patterns", "private_patterns", "ai_patterns"):
             value = spec.get(field)
             if value is None:
                 continue

@@ -27,7 +27,7 @@ turned up.
   An instance that sets `AI_MODEL` keeps its model.
 - **Declines and "not in my notes"** are lines from `voice.yaml` and `guardrails.md` now, word for word.
   Read yours again: `decline_line` also answers off-topic questions, and `no_coverage_line` every question
-  your notes don't cover.
+  your notes don't cover. Neither should start with "No.", because you don't know the question.
 - **The widget** asks the server its script came from, no longer the address of the page it stands on. The
   script tag needs `type="module"`, as every published snippet has it.
 - **Styles and tests that look into the widget** may need a change: the tag above an answer is a word in the
@@ -136,6 +136,16 @@ otherwise `decline_line` or `no_coverage_line`.
 there ("DELETE ME — how do you …") counts as not set, so no visitor reads it. They get a neutral sentence,
 in German for a German question. `thinqee doctor` names every file that still holds text from `init`,
 because the example notes are signed and answer as if the owner had written them.
+
+### It says that it is an AI
+
+Asked "Are you an AI?", the demo said "No. I answer from my notes, and that's the whole job." A model that
+speaks as the persona even claimed to be human. The engine now recognises the question, in English and German
+without a model, and answers with the notice every visitor sees at first contact. The gatekeeper recognises it
+in other words and other languages. `ai_notice` rewords both, and nothing silences them.
+
+In the widget, an answer the model wrote is now marked for machines as well, with `digitalSourceType` from
+schema.org. The EU AI Act asks for both in Art. 50.
 
 ### A corrected note is never answered from the old cache
 

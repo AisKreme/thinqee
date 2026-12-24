@@ -90,7 +90,7 @@ over that file and holds for all languages.
 | `THINQEE_RATE_LIMIT_MSG` | too many questions at once |
 | `THINQEE_BUDGET_MSG` | a used-up day |
 | `THINQEE_UNAVAILABLE_MSG` | a model that cannot be reached |
-| `THINQEE_AI_NOTICE` | the notice that this is an AI |
+| `THINQEE_AI_NOTICE` | the notice that this is an AI, also the answer to "are you a real person?" |
 | `THINQEE_FOLLOWUP_SUBJECT`, `THINQEE_FOLLOWUP_BODY` | the follow-up mail |
 
 ## The words around an answer

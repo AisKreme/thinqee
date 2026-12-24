@@ -305,7 +305,7 @@ install one by copying its folder into your agent's skills directory:
 | Agent skills: `consult-persona` (query a deployed persona) · `persona-interview` (build your own) | ✅ |
 | Team layer via the git host: scaffolded `CODEOWNERS` + PR template, browser editing, CI eval gate — no accounts in the engine | ✅ |
 | Language registry: English + German built-in; a fork adds a language (detection, deterministic screen, chips, widget chrome, follow-up mail) as data in `knowledge/languages.yaml` + `voice.yaml`, no engine change | ✅ |
-| EU AI Act Art. 50 first-contact disclosure: default-active, per-language, persona-overridable, never silent | ✅ |
+| EU AI Act Art. 50 disclosure at first contact and whenever somebody asks: default-active, per language, rewordable, never silent; answers marked for machines | ✅ |
 
 ## Design principles
 
@@ -340,7 +340,8 @@ third-party APM. The widget sets no tracking identifiers and needs **no cookie b
 only three strictly-functional values (a once-per-session greeting flag; the launcher position, only
 if you drag it; a once-per-session marker for the AI disclosure). Visitors see an **"you're talking
 to an AI" notice at first contact** (EU AI Act Art. 50) — default-active, shown in the widget's
-language, rewordable per persona but never silent. A copy-ready privacy-policy annex (EN + DE) ships
+language, rewordable per persona but never silent. Whoever asks whether a person is answering gets the same
+line, however human the persona sounds. A copy-ready privacy-policy annex (EN + DE) ships
 in [`docs/privacy-annex.md`](https://github.com/AisKreme/thinqee/blob/main/docs/privacy-annex.md) — fill the placeholders and have it reviewed
 before a public launch.
 
