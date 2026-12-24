@@ -234,6 +234,9 @@ llama.cpp). It declined everything it has to decline, and it found these mistake
 - An answer of more than 90 words was sent back twice and then thrown away, although it was right. Now it is
   sent back once, and a model that cannot do better may use up to twice as many. `thinqee eval` still counts
   that as a failure.
+- "And on a site I don't control?" was asked just like that, without the question before it, and ended in a
+  decline. The prompt says in plainer words now when a follow-up needs rewriting, and shows examples. Of 14
+  follow-ups the small model resolved 6 before and 13 now. Complete questions still stay word for word.
 - `template_refs` names signed templates only. The sources have been checked since 0.9, the templates never.
 
 ### What the gate measures
