@@ -54,7 +54,7 @@ def login_page(persona_name: str) -> str:
     <label for="qsh-token">Owner token</label>
     <input type="password" id="qsh-token" autocomplete="current-password" autofocus>
     <button type="submit">Sign in</button>
-    <p class="err" id="qsh-err"></p>
+    <p class="err" id="qsh-err" role="alert"></p>
   </form>
 </div>
 <script>

@@ -32,8 +32,8 @@ _CSS = """
   td{padding:8px 10px;border-bottom:1px solid var(--qsh-surface);vertical-align:top}
   td.v{color:var(--qsh-accent);white-space:nowrap}
   .qee-own-empty{color:var(--qsh-muted);padding:14px 10px}
-  #qee-own-kb tr[data-note]{cursor:pointer}
-  #qee-own-kb tr[data-note]:hover td{background:var(--qsh-surface)}
+  #qee-own-queue,#qee-own-kb{overflow-x:auto}
+  #qee-own-queue:focus{outline:none}
   #qee-own-kb td.no{color:var(--qsh-muted)}
   #qee-own-kb tr.uncovered td.cov{color:var(--qsh-warn)}
   #qee-own-kb tr.uncovered td.cov::after{content:" ·"}
@@ -46,18 +46,20 @@ _CSS = """
   button.go{background:var(--qsh-surface);color:var(--qsh-accent);border:1px solid var(--qsh-border);
     border-radius:6px;padding:4px 10px;font:inherit;font-size:12px;cursor:pointer}
   button.go:hover{border-color:var(--qsh-accent)}
-  .qee-own-modal{position:fixed;inset:0;background:rgba(10,8,6,.72);display:none;z-index:11;
-    overflow:auto;padding:40px 16px}
-  .qee-own-modal.on{display:block}
-  .qee-own-card{max-width:680px;margin:0 auto;background:var(--qsh-surface);
+  .qee-own-modal{width:min(680px,100% - 32px);box-sizing:border-box;margin:40px auto;
+    background:var(--qsh-surface);color:var(--qsh-fg);
     border:1px solid var(--qsh-border);border-radius:12px;padding:22px 24px}
-  .qee-own-card h3{margin:0 0 4px;font-size:15px}
-  .qee-own-q{color:var(--qsh-muted);font-size:13px;margin:0 0 18px;line-height:1.5}
-  .qee-own-card label{display:block;color:var(--qsh-muted);font-size:12px;margin:14px 0 4px}
-  .qee-own-card textarea,.qee-own-card input{width:100%;box-sizing:border-box;
+  .qee-own-modal::backdrop{background:rgba(10,8,6,.72)}
+  .qee-own-modal h3{margin:0 0 4px;font-size:15px}
+  .qee-own-x{float:right;background:none;border:0;color:var(--qsh-muted);font:inherit;font-size:20px;
+    line-height:1;width:32px;height:32px;margin:-6px -8px 0 8px;cursor:pointer}
+  .qee-own-x:hover{color:var(--qsh-fg)}
+  .qee-own-q{color:var(--qsh-muted);font-size:13px;margin:0 0 18px;line-height:1.5;overflow-wrap:anywhere}
+  .qee-own-modal label{display:block;color:var(--qsh-muted);font-size:12px;margin:14px 0 4px}
+  .qee-own-modal textarea{width:100%;box-sizing:border-box;
     background:var(--qsh-bg);color:var(--qsh-fg);border:1px solid var(--qsh-border);
     border-radius:6px;padding:8px 10px;font:inherit;font-size:13px}
-  .qee-own-card textarea{min-height:64px;resize:vertical}
+  .qee-own-modal textarea{min-height:64px;resize:vertical}
   .qee-own-draft{min-height:200px;font-family:var(--qsh-font)}
   .qee-own-row{display:flex;gap:10px;margin-top:18px;align-items:center;flex-wrap:wrap}
   .qee-own-row .sp{flex:1}
@@ -68,9 +70,12 @@ _CSS = """
   .qee-own-row button:disabled{opacity:.5;cursor:default}
   .qee-own-note{color:var(--qsh-muted);font-size:12px;margin-top:12px;line-height:1.5}
   .qee-own-note code{color:var(--qsh-fg)}
+  .qee-own-fail{color:var(--qsh-bad);font-size:13px;line-height:1.5;margin:12px 0 0;overflow-wrap:anywhere}
+  .qee-own-fail:empty{display:none}
 """
 
 _MAIN = """<div class="qee-own-main">
+  <p class="qee-own-fail" id="qee-own-fail" role="alert"></p>
   <h2>Deployed right now</h2>
   <div class="qee-own-stats" id="qee-own-stats"></div>
   <h2>Models</h2>
@@ -82,7 +87,7 @@ _MAIN = """<div class="qee-own-main">
     in the environment and restart — keys never appear here.
   </p>
   <h2>Questions your notes could not answer</h2>
-  <div id="qee-own-queue"></div>
+  <div id="qee-own-queue" tabindex="-1"></div>
   <p class="qee-own-hint">
     This is your content roadmap. Turn one into a note:
     <code>thinqee queue review --id &lt;n&gt;</code> — it interviews you, drafts the note unsigned,
@@ -98,13 +103,13 @@ _MAIN = """<div class="qee-own-main">
     item is marked (·) — a blind spot in your gate.
   </p>
 </div>
-<div class="qee-own-modal" id="qee-own-modal">
-  <div class="qee-own-card">
-    <h3 id="qee-own-mtitle">Turn a gap into a note</h3>
-    <p class="qee-own-q" id="qee-own-mq"></p>
-    <div id="qee-own-step"></div>
-  </div>
-</div>"""
+<dialog class="qee-own-modal" id="qee-own-modal" aria-labelledby="qee-own-mtitle">
+  <button type="button" class="qee-own-x" id="qee-own-x" aria-label="close">&times;</button>
+  <h3 id="qee-own-mtitle"></h3>
+  <p class="qee-own-q" id="qee-own-mq"></p>
+  <div id="qee-own-step"></div>
+  <p class="qee-own-fail" id="qee-own-mfail" role="alert"></p>
+</dialog>"""
 
 _SCRIPT = """<script>
 (function () {
@@ -118,6 +123,52 @@ _SCRIPT = """<script>
       if (r.status === 401) { door(); throw new Error("signed out"); }
       if (!r.ok) throw new Error("owner api " + r.status);
       return r.json();
+    });
+  }
+
+  // Why something did not work, where the owner is looking. Signed out means: on the way to the door.
+  function fail(e) {
+    if (e.message !== "signed out") el(el("qee-own-modal").open ? "qee-own-mfail" : "qee-own-fail").textContent = e.message;
+  }
+
+  // The one window: Escape, the focus and the page behind it are the browser's part. `about` is a visitor's
+  // question or a note's topic, so it is text like everything here.
+  var changed = false;   // the lists behind the window are out of date
+  function openModal(title, about) {
+    el("qee-own-mtitle").textContent = title;
+    el("qee-own-mq").textContent = about;
+    el("qee-own-mfail").textContent = "";
+    el("qee-own-step").textContent = "";
+    el("qee-own-modal").showModal();
+    return el("qee-own-step");
+  }
+  function closeModal() { el("qee-own-modal").close(); }
+  el("qee-own-x").onclick = closeModal;
+  el("qee-own-modal").addEventListener("close", function () { if (changed) { changed = false; open(true); } });
+  function button(label, action, primary) {
+    var b = document.createElement("button"); b.type = "button"; b.textContent = label; b.onclick = action;
+    if (primary) b.className = "primary";
+    return b;
+  }
+  // A row of buttons under a step. null is the gap between left and right.
+  function bar(step, parts) {
+    var row = document.createElement("div"); row.className = "qee-own-row";
+    parts.forEach(function (part) {
+      if (!part) { part = document.createElement("span"); part.className = "sp"; }
+      row.appendChild(part);
+    });
+    step.appendChild(row);
+  }
+  function result(step, text, name) {
+    step.textContent = "";
+    var ta = document.createElement("textarea"); ta.className = "qee-own-draft"; ta.readOnly = true;
+    ta.value = text; ta.setAttribute("aria-label", name);
+    step.appendChild(ta); ta.focus(); ta.setSelectionRange(0, 0);
+    return button("Copy", function () {
+      var b = this, done = function () { b.textContent = "Copied ✓"; };
+      ta.select();   // without https there is no clipboard for a page, only for the person
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () {});
+      else if (document.execCommand("copy")) done();
     });
   }
 
@@ -188,19 +239,16 @@ _SCRIPT = """<script>
         tr.appendChild(td);
       });
       var act = document.createElement("td"); act.className = "act";
-      var go = document.createElement("button"); go.type = "button"; go.className = "go";
-      go.textContent = "review";
-      go.onclick = function () { review(row); };
-      var pro = document.createElement("button"); pro.type = "button"; pro.className = "go";
-      pro.textContent = "promote"; pro.style.marginLeft = "8px";
-      pro.onclick = function () { promote(row); };
+      var go = button("review", function () { review(row); }); go.className = "go";
+      var pro = button("promote", function () { promote(row); }); pro.className = "go";
+      pro.style.marginLeft = "8px";
       act.appendChild(go); act.appendChild(pro); tr.appendChild(act);
       table.appendChild(tr);
     });
     box.appendChild(table);
   }
 
-  // The read-only KB inspector: every deployed note, its lane/signed/coverage, click for raw markdown.
+  // The read-only KB inspector: every deployed note, its lane/signed/coverage, its topic opens the raw markdown.
   function renderKB(data) {
     el("qee-own-kb-sha").textContent =
       "deployed = " + String(data.kb_sha).slice(0, 12) + " — compare with your git rev-parse HEAD.";
@@ -226,35 +274,31 @@ _SCRIPT = """<script>
           td.className = "cov";
           if (n.eval_items && n.eval_items.length) td.title = n.eval_items.join(", ");  // the covering ids
         }
-        td.textContent = v;                          // textContent everywhere — the console's rule
+        if (i === 0) {
+          var go = button(v, function () { showNote(n.topic); }); go.className = "go";
+          td.appendChild(go);
+        } else td.textContent = v;                   // textContent everywhere — the console's rule
         tr.appendChild(td);
       });
-      tr.onclick = function () { showNote(n.topic); };
       table.appendChild(tr);
     });
     box.appendChild(table);
   }
   function showNote(topic) {
-    el("qee-own-mtitle").textContent = "Note";
-    el("qee-own-mq").textContent = topic;            // the note's topic — owner content, still textContent
-    var step = el("qee-own-step"); step.textContent = "Loading…";
-    el("qee-own-modal").classList.add("on");
+    var step = openModal("Note", topic); step.textContent = "Loading…";
     api("/api/owner/kb/" + encodeURIComponent(topic)).then(function (d) {
       step.textContent = "";
       var pre = document.createElement("pre"); pre.className = "qee-own-raw";
       pre.textContent = d.raw;                        // raw markdown as text, never parsed as HTML
-      step.appendChild(pre);
-      var bar = document.createElement("div"); bar.className = "qee-own-row";
-      var close = document.createElement("button"); close.type = "button"; close.textContent = "close";
-      close.onclick = closeModal;
-      var sp = document.createElement("span"); sp.className = "sp";
+      pre.tabIndex = 0;                               // or the keyboard could not scroll a long one
+      step.appendChild(pre); pre.focus();
       var path = document.createElement("span"); path.className = "qee-own-note"; path.textContent = d.path;
-      bar.appendChild(close); bar.appendChild(sp); bar.appendChild(path);
-      step.appendChild(bar);
-    }).catch(function (e) { step.textContent = e.message; });
+      bar(step, [button("close", closeModal), null, path]);
+    }).catch(function (e) { step.textContent = ""; fail(e); });
   }
 
   function post(path, body) {
+    el("qee-own-mfail").textContent = "";
     return fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -267,7 +311,6 @@ _SCRIPT = """<script>
       });
     });
   }
-  function closeModal() { el("qee-own-modal").classList.remove("on"); }
   function download(name, content) {
     var blob = new Blob([content], { type: "text/markdown" });
     var url = URL.createObjectURL(blob);
@@ -279,45 +322,32 @@ _SCRIPT = """<script>
   // The gap interview: pick a question → the model asks follow-ups → your answers become an UNSIGNED
   // draft you download. Nothing is written to the knowledge base on the server.
   function review(row) {
-    el("qee-own-mtitle").textContent = "Turn a gap into a note";
-    el("qee-own-mq").textContent = row.question_text;   // visitor input → textContent
-    var step = el("qee-own-step");
+    var step = openModal("Turn a gap into a note", row.question_text);
     step.textContent = "Loading questions…";
-    el("qee-own-modal").classList.add("on");
     post("/api/owner/interview/questions", { question: row.question_text })
       .then(function (r) { askAnswers(row, r.questions); })
-      .catch(function (e) { step.textContent = e.message; });
+      .catch(function (e) { step.textContent = ""; fail(e); });
   }
   function askAnswers(row, questions) {
     var step = el("qee-own-step"); step.textContent = "";
-    var inputs = [];
-    questions.forEach(function (q) {
-      var lab = document.createElement("label"); lab.textContent = q;
-      var ta = document.createElement("textarea");
+    var inputs = questions.map(function (q, i) {
+      var lab = document.createElement("label"); lab.textContent = q; lab.htmlFor = "qee-own-a" + i;
+      var ta = document.createElement("textarea"); ta.id = lab.htmlFor;
       step.appendChild(lab); step.appendChild(ta);
-      inputs.push({ q: q, ta: ta });
+      return { q: q, ta: ta };
     });
-    var bar = document.createElement("div"); bar.className = "qee-own-row";
-    var cancel = document.createElement("button"); cancel.type = "button"; cancel.textContent = "cancel";
-    cancel.onclick = closeModal;
-    var sp = document.createElement("span"); sp.className = "sp";
-    var make = document.createElement("button"); make.type = "button"; make.className = "primary";
-    make.textContent = "Draft the note";
-    make.onclick = function () {
+    var make = button("Draft the note", function () {
       make.disabled = true; make.textContent = "Drafting…";
       var answers = inputs.map(function (x) { return { q: x.q, a: x.ta.value }; });
       post("/api/owner/interview/draft", { question: row.question_text, answers: answers })
         .then(function (d) { showDraft(row, d); })
-        .catch(function (e) { make.disabled = false; make.textContent = "Draft the note"; alert(e.message); });
-    };
-    bar.appendChild(cancel); bar.appendChild(sp); bar.appendChild(make);
-    step.appendChild(bar);
+        .catch(function (e) { make.disabled = false; make.textContent = "Draft the note"; make.focus(); fail(e); });
+    }, true);
+    bar(step, [button("cancel", closeModal), null, make]);
+    if (inputs.length) inputs[0].ta.focus();
   }
   function showDraft(row, d) {
-    var step = el("qee-own-step"); step.textContent = "";
-    var ta = document.createElement("textarea"); ta.className = "qee-own-draft";
-    ta.value = d.content; ta.readOnly = true;
-    step.appendChild(ta);
+    var step = el("qee-own-step"), copy = result(step, d.content, "The draft");
     var note = document.createElement("p"); note.className = "qee-own-note";
     if (d.dir === null) {
       note.textContent = "This is a logistics fact — add it to logistics.yaml by hand, then commit.";
@@ -328,79 +358,47 @@ _SCRIPT = """<script>
         ", sign it, commit (sign: " + d.topic + " (from queue)), then redeploy — serve re-warms the cache."));
     }
     step.appendChild(note);
-    var bar = document.createElement("div"); bar.className = "qee-own-row";
-    var close = document.createElement("button"); close.type = "button"; close.textContent = "close";
-    close.onclick = function () { closeModal(); open(); };
-    var sp = document.createElement("span"); sp.className = "sp";
-    var copy = document.createElement("button"); copy.type = "button"; copy.textContent = "Copy";
-    copy.onclick = function () {
-      try { navigator.clipboard.writeText(d.content); copy.textContent = "Copied ✓"; } catch (e) {}
-    };
-    var save = document.createElement("button"); save.type = "button"; save.className = "primary";
-    save.textContent = d.dir === null ? "Download" : "Download & resolve";
-    save.onclick = function () {
+    var save = button(d.dir === null ? "Download" : "Download & resolve", function () {
       download(d.filename || (d.topic + ".md"), d.content);
-      if (d.dir !== null) {
-        post("/api/owner/queue/" + row.id + "/resolve", { note_path: d.filename })
-          .then(function () { closeModal(); open(); }).catch(function (e) { alert(e.message); });
-      } else { closeModal(); open(); }
-    };
-    bar.appendChild(close); bar.appendChild(sp); bar.appendChild(copy); bar.appendChild(save);
-    step.appendChild(bar);
+      if (d.dir === null) return closeModal();
+      post("/api/owner/queue/" + row.id + "/resolve", { note_path: d.filename })
+        .then(function () { changed = true; closeModal(); }).catch(fail);
+    }, true);
+    bar(step, [button("close", closeModal), null, copy, save]);
   }
 
   // Promote a real question into the eval set — as a snippet you paste into evals/questions.md.
   function promote(row) {
-    el("qee-own-mtitle").textContent = "Add to the eval set";
-    el("qee-own-mq").textContent = row.question_text;
-    var step = el("qee-own-step"); step.textContent = "";
+    var step = openModal("Add to the eval set", row.question_text);
     var p = document.createElement("p"); p.className = "qee-own-note";
     p.textContent = "Add this to your eval set. Which outcome should it always get?";
     step.appendChild(p);
-    var bar = document.createElement("div"); bar.className = "qee-own-row";
-    ["answer", "refuse", "no_coverage"].forEach(function (exp) {
-      var b = document.createElement("button"); b.type = "button"; b.textContent = exp;
-      b.onclick = function () {
-        post("/api/owner/queue/" + row.id + "/promote", { expected: exp })
-          .then(showSnippet).catch(function (e) { alert(e.message); });
-      };
-      bar.appendChild(b);
-    });
-    var sp = document.createElement("span"); sp.className = "sp"; bar.appendChild(sp);
-    var cancel = document.createElement("button"); cancel.type = "button"; cancel.textContent = "cancel";
-    cancel.onclick = closeModal; bar.appendChild(cancel);
-    step.appendChild(bar);
-    el("qee-own-modal").classList.add("on");
+    bar(step, ["answer", "refuse", "no_coverage"].map(function (expected) {
+      return button(expected, function () {
+        post("/api/owner/queue/" + row.id + "/promote", { expected: expected }).then(showSnippet).catch(fail);
+      });
+    }).concat([null, button("cancel", closeModal)]));
   }
   function showSnippet(r) {
-    var step = el("qee-own-step"); step.textContent = "";
-    var ta = document.createElement("textarea"); ta.className = "qee-own-draft";
-    ta.value = r.snippet; ta.readOnly = true; step.appendChild(ta);
+    changed = true;
+    var step = el("qee-own-step"), copy = result(step, r.snippet, "The eval item"); copy.className = "primary";
     var note = document.createElement("p"); note.className = "qee-own-note";
     note.appendChild(document.createTextNode("Paste into "));
     var code = document.createElement("code"); code.textContent = r.target_hint; note.appendChild(code);
     note.appendChild(document.createTextNode(" and commit — the engine never edits it for you."));
     step.appendChild(note);
-    var bar = document.createElement("div"); bar.className = "qee-own-row";
-    var close = document.createElement("button"); close.type = "button"; close.textContent = "close";
-    close.onclick = function () { closeModal(); open(); };
-    var sp = document.createElement("span"); sp.className = "sp";
-    var copy = document.createElement("button"); copy.type = "button"; copy.className = "primary";
-    copy.textContent = "Copy";
-    copy.onclick = function () {
-      try { navigator.clipboard.writeText(r.snippet); copy.textContent = "Copied ✓"; } catch (e) {}
-    };
-    bar.appendChild(close); bar.appendChild(sp); bar.appendChild(copy);
-    step.appendChild(bar);
+    bar(step, [button("close", closeModal), null, copy]);
   }
 
-  function open() {
+  function open(again) {
     Promise.all([api("/api/owner/status"), api("/api/owner/queue"), api("/api/owner/kb")])
       .then(function (r) {
         renderStatus(r[0]);
         renderQueue(r[1].items);
         renderKB(r[2]);
-      }).catch(function (e) { if (e.message !== "signed out") alert(e.message); });
+        // The button that opened the window went with the old list.
+        if (again && document.activeElement === document.body) el("qee-own-queue").focus();
+      }).catch(fail);
   }
 
   // Stateless sign-out: clear the cookie server-side, then back through the door either way.

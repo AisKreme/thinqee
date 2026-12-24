@@ -208,6 +208,13 @@ longer print the key.
   Port 465 works, and a server that never answers no longer hangs the command.
 - You see the whole mail before you agree to it. The settings are in [`docs/deploy.md`](docs/deploy.md).
 
+### The console without a mouse
+
+The notes in the console opened with a click only, `Escape` did nothing, and an error came as a browser alert
+on top of the answers it was about. If the model failed, the window stayed open for good. It is a dialog now,
+with a focus that goes in and comes back, a label for every field and a place for errors. On a phone the
+tables scroll by themselves, no longer the whole page.
+
 ### Your own face
 
 The widget, the favicon and the studio wear the face of your persona, also when the server is started from

@@ -496,6 +496,16 @@ def test_inspector_never_writes(monkeypatch, tmp_path, kb) -> None:
     assert _tree_fingerprint(kb_root) == before
 
 
+def test_the_console_works_without_a_mouse(monkeypatch, tmp_path, kb) -> None:
+    """A `<dialog>` brings Escape, the focus and a page behind it that is out of reach. A row with a click
+    handler is invisible to the keyboard, and an `alert()` hides the answers it is about."""
+    console = _console(monkeypatch, tmp_path, kb)
+    assert '<dialog class="qee-own-modal" id="qee-own-modal" aria-labelledby="qee-own-mtitle">' in console
+    assert "showModal()" in console and "alert(" not in console
+    assert "tr.onclick" not in console
+    assert 'id="qsh-err" role="alert"' in _client(monkeypatch, tmp_path, kb).get("/").text
+
+
 def test_console_kb_section_uses_textcontent_only(monkeypatch, tmp_path, kb) -> None:
     console = _console(monkeypatch, tmp_path, kb)
     assert "renderKB" in console and 'id="qee-own-kb"' in console   # the Knowledge section is wired in
