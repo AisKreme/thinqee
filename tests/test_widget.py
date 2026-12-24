@@ -467,7 +467,7 @@ def test_glyph_fill_view_box_and_gaze() -> None:
     assert "max-height" in TERMINAL and "max-height" in CHAT
 
 
-def test_embed_snippets_are_dogfooded_by_embedding_md() -> None:
+def test_embedding_md_has_the_snippets_verbatim() -> None:
     md = (ROOT / "EMBEDDING.md").read_text(encoding="utf-8")
     assert EMBED_SNIPPET in md
     assert EMBED_SNIPPET_CHAT in md

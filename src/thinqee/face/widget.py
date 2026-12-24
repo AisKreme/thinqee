@@ -38,8 +38,7 @@ FACE_BUNDLE = _FACE_DIR / "widget.js"      # offline copy of the bundle, served 
 FACE_DESIGNER_JS = _FACE_DIR / "qee-face-designer.js"  # the ONE shared designer module (studio + fork)
 CORE_COPY = _FACE_DIR / "qee-core.js"      # a copy the harness can load under `thinqee face preview`
 
-# The two canonical embed snippets — the served `/` and EMBEDDING.md use these verbatim
-# (dogfooding: if the docs drift, the app's own page breaks).
+# The short embed snippets, for a page on the server's own address. EMBEDDING.md has them verbatim.
 EMBED_SNIPPET = ('<qee-terminal></qee-terminal>\n'
                  '<script type="module" src="/widget.js"></script>')
 EMBED_SNIPPET_CHAT = ('<qee-chat></qee-chat>\n'
