@@ -611,3 +611,68 @@ def test_diff_sees_an_edit_that_is_not_committed_yet(monkeypatch, tmp_path) -> N
     result = runner.invoke(app, ["diff", "HEAD", "--kb", str(workspace / "knowledge"), "--json"], env=env)
     assert result.exit_code == 0, result.output
     assert "How do I set this up?" in {row["question"] for row in json.loads(result.output)["changes"]}
+
+
+# --- a mistake in the owner's own files ends in an explanation, not in a traceback --------------
+
+@pytest.fixture
+def workspace(tmp_path, monkeypatch) -> Path:
+    """A fresh workspace with a model configured, as its owner has it after `init`."""
+    import uvicorn
+
+    from thinqee.scaffold import scaffold_persona
+
+    monkeypatch.setattr(uvicorn, "run", lambda *args, **kwargs: None)  # a server would never come back
+    scaffold_persona(tmp_path / "p", persona_name="T")
+    monkeypatch.chdir(tmp_path / "p")
+    for name, value in {**READY, "THINQEE_DATA_DIR": str(tmp_path / "data")}.items():
+        monkeypatch.setenv(name, value)
+    return tmp_path / "p"
+
+
+@pytest.mark.parametrize("command", [
+    ["ask", "x"], ["serve"], ["eval"], ["eval", "--self-test"], ["mcp"], ["add", "https://example.org"],
+    ["synthesize", "x"], ["interview", "--gap", "x"], ["queue", "review", "--id", "1"],
+    ["queue", "followup", "--yes"],
+])
+def test_every_command_explains_a_broken_note(workspace, command) -> None:
+    from thinqee.api.queue import QueueLog
+
+    queue = QueueLog(workspace.parent / "data" / "queue.db")
+    queue.log("open", "no_coverage", "craft")
+    queue.resolve(queue.log("answered", "no_coverage", "craft", contact_email="a@example.org"), "x.md")
+    (workspace / "knowledge/methods/retro.md").write_text("---\ntopic: \"unclosed\n---\nText\n")
+    r = runner.invoke(app, command)
+    assert r.exit_code == 1 and isinstance(r.exception, SystemExit), r.exception
+    assert "retro.md" in r.output
+
+
+@pytest.mark.parametrize(("content", "problem"), [
+    (None, "No such file"), ("- id: [", "questions.md"), ("- id: x\n  question: y\n  expected: maybe\n", "expected"),
+])
+def test_eval_explains_a_broken_eval_set(workspace, content, problem) -> None:
+    questions = workspace / "evals/questions.md"
+    questions.unlink() if content is None else questions.write_text(content)
+    r = runner.invoke(app, ["eval", "--self-test"])
+    assert r.exit_code == 1 and isinstance(r.exception, SystemExit), r.exception
+    assert "questions.md" in r.output and problem in r.output
+
+
+@pytest.mark.parametrize("setting", ["THINQEE_RATE_PER_MIN", "THINQEE_RATE_BURST", "THINQEE_DAILY_BUDGET",
+                                     "THINQEE_ANSWER_TIMEOUT", "THINQEE_TRUST_PROXY"])
+def test_serve_names_a_setting_that_is_no_number(workspace, monkeypatch, setting) -> None:
+    """`THINQEE_TRUST_PROXY=true` is the one that hurt: it counted as no proxy, so all visitors shared one
+    allowance."""
+    monkeypatch.setenv(setting, "true")
+    r = runner.invoke(app, ["serve", "--no-warm"])
+    assert r.exit_code == 1 and isinstance(r.exception, SystemExit), r.exception
+    assert f"{setting}='true'" in r.output
+
+
+def test_no_error_report_can_show_the_api_key(monkeypatch) -> None:
+    """Tracebacks end up in public issues. Older Typer versions print the local variables with them."""
+    from thinqee.config import get_settings
+
+    monkeypatch.setenv("AI_API_KEY", "sk-secret")
+    assert "sk-secret" not in repr(get_settings())
+    assert app.pretty_exceptions_show_locals is False

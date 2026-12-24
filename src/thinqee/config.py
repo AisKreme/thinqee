@@ -13,8 +13,9 @@ knowledge path are inputs, not constants.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 
 from thinqee.voice import NEUTRAL
 
@@ -53,6 +54,19 @@ def _env(name: str, default: str | None = None) -> str | None:
     return value if value not in (None, "") else default
 
 
+def number(name: str, value: str, kind: type = int) -> Any:
+    """``value`` as a number. A typo stops the start with the name of the setting, not with a traceback."""
+    try:
+        return kind(value)
+    except ValueError:
+        raise ConfigError(f"{name}={value!r} is not a number that could be used here.") from None
+
+
+def env_number(name: str, default: str, kind: type = int) -> Any:
+    """A numeric setting from the environment, or ``default`` where it is unset or empty."""
+    return number(name, _env(name) or default, kind)
+
+
 @dataclass(frozen=True)
 class Settings:
     """Resolved configuration for one persona instance."""
@@ -61,7 +75,7 @@ class Settings:
     kb_path: Path
     model: str
     base_url: str | None
-    api_key: str | None
+    api_key: str | None = field(repr=False)  # a traceback in a public issue may print this object
     prompt_version: str
     data_dir: Path
     # Optional per-role model overrides (ADR-016, roles completed in Q26). Judge and gatekeeper came

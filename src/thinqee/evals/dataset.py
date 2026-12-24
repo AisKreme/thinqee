@@ -15,6 +15,7 @@ import yaml
 from pydantic import BaseModel, field_validator, model_validator
 
 from thinqee.agents.schemas import Turn
+from thinqee.config import ConfigError
 from thinqee.kb.loader import KnowledgeBase
 from thinqee.kb.models import NoteType
 
@@ -92,8 +93,11 @@ class EvalItem(BaseModel):
 
 def load_eval_set(path: str | Path) -> list[EvalItem]:
     """Load and validate eval items from a YAML file."""
-    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or []
-    return [EvalItem.model_validate(item) for item in raw]
+    try:
+        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8-sig")) or []
+        return [EvalItem.model_validate(item) for item in raw]
+    except (OSError, ValueError, yaml.YAMLError) as exc:  # a pydantic error is a ValueError
+        raise ConfigError(f"Cannot load the eval set {path}: {exc}") from exc
 
 
 def coverage_check(items: list[EvalItem], kb: KnowledgeBase) -> list[str]:

@@ -65,12 +65,21 @@ def _filled_in(value: Any) -> Any:
     return value
 
 
+def _read(path: Path, label: str, errors: list[str]) -> str:
+    """The text of one file. ``-sig``: some Windows editors put a byte order mark in front of UTF-8."""
+    try:
+        return path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        errors.append(f"{label}: is not saved as UTF-8")
+        return ""
+
+
 def _yaml_mapping(path: Path, label: str, errors: list[str]) -> dict:
     """Load one optional side-car YAML mapping (logistics / chips / voice). Absent → empty."""
     if not path.is_file():
         return {}
     try:
-        loaded = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        loaded = yaml.safe_load(_read(path, label, errors)) or {}
     except yaml.YAMLError as exc:
         errors.append(f"{label}: invalid YAML — {exc}")
         return {}
@@ -160,15 +169,19 @@ def _split_frontmatter(text: str) -> tuple[dict, str]:
     if len(parts) < 3:
         raise ValueError("unterminated frontmatter block (no closing '---')")
     raw_yaml, body = parts[1], parts[2]
-    data = yaml.safe_load(raw_yaml) or {}
+    try:
+        data = yaml.safe_load(raw_yaml) or {}
+    except yaml.YAMLError as exc:
+        raise ValueError(f"invalid YAML in the frontmatter — {exc}") from exc
     if not isinstance(data, dict):
         raise ValueError("frontmatter is not a mapping")
     return data, body.strip()
 
 
 def _parse_note(path: Path, rel: str, *, strict: bool, errors: list[str]) -> Note | None:
+    text = _read(path, rel, errors)
     try:
-        data, body = _split_frontmatter(path.read_text(encoding="utf-8"))
+        data, body = _split_frontmatter(text)
     except ValueError as exc:
         errors.append(f"{rel}: {exc}")
         return None
@@ -222,10 +235,10 @@ def load_kb(
     persona_file = root / "persona.md"
     if not persona_file.is_file():
         errors.append("persona.md is required (the voice spec) but was not found")
-    persona = persona_file.read_text(encoding="utf-8").strip() if persona_file.is_file() else ""
+    persona = _read(persona_file, "persona.md", errors).strip() if persona_file.is_file() else ""
 
     guardrails_file = root / "guardrails.md"
-    guardrails = guardrails_file.read_text(encoding="utf-8").strip() if guardrails_file.is_file() else ""
+    guardrails = _read(guardrails_file, "guardrails.md", errors).strip() if guardrails_file.is_file() else ""
     # The model repeats the decline lines in here word for word, so it must not see an unfinished one.
     guardrails = "\n".join(ln for ln in guardrails.splitlines() if not UNFINISHED.search(ln))
 

@@ -4,13 +4,13 @@
 from __future__ import annotations
 
 import ipaddress
-import os
+
+from thinqee.config import env_number
 
 
 def trusted_proxies() -> int:
     """``THINQEE_TRUST_PROXY``: how many reverse proxies stand in front of the server (default: none)."""
-    value = os.environ.get("THINQEE_TRUST_PROXY", "").strip()
-    return int(value) if value.isdigit() else 0
+    return env_number("THINQEE_TRUST_PROXY", "0")
 
 
 def caller(request) -> str:

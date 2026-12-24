@@ -30,7 +30,7 @@ import os
 from typing import Any, Callable
 
 from thinqee import voice
-from thinqee.config import ConfigError, Settings, get_settings
+from thinqee.config import ConfigError, Settings, env_number, get_settings
 
 # The rate-limit and budget lines are spoken AS the persona, so the engine keeps only neutral
 # service copy (thinqee/voice.py) and the persona voices them in its `voice.yaml`. Same reason there
@@ -123,7 +123,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
 
     from thinqee.agents.retry import time_limit
     from thinqee.api.cache import Cache, answer_keys
-    from thinqee.api.caller import caller
+    from thinqee.api.caller import caller, trusted_proxies
     from thinqee.api.queue import QueueLog
     from thinqee.api.ratelimit import RateLimiter
     from thinqee.api.schemas import AskRequest, AskResponse, ConfigResponse, FeedbackRequest
@@ -146,16 +146,17 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     cache = Cache(settings.data_dir / "cache.db")
     queue = QueueLog(settings.data_dir / "queue.db")
     limiter = RateLimiter(
-        rate_per_min=int(os.environ.get("THINQEE_RATE_PER_MIN", "10")),
-        burst=int(os.environ.get("THINQEE_RATE_BURST", "5")),
+        rate_per_min=env_number("THINQEE_RATE_PER_MIN", "10"),
+        burst=env_number("THINQEE_RATE_BURST", "5"),
     )
     # Feedback (Q16) has its own tighter, separate bucket: a click is cheaper than a question, and it
     # must not eat the ask allowance. Dedupe on the answer key already caps the queue damage per answer.
     feedback_limiter = RateLimiter(rate_per_min=5, burst=5)
     singleflight = SingleFlight()
-    daily_budget = int(os.environ.get("THINQEE_DAILY_BUDGET", "500"))
+    trusted_proxies()  # read per request, but a typo has to stop the start: all visitors would count as one
+    daily_budget = env_number("THINQEE_DAILY_BUDGET", "500")
     # Seconds a visitor's question may take in all, however many model calls it needs.
-    answer_timeout = float(os.environ.get("THINQEE_ANSWER_TIMEOUT", "25"))
+    answer_timeout = env_number("THINQEE_ANSWER_TIMEOUT", "25", float)
     # The 429/budget lines are resolved per-request so they can mirror the caller's `lang` (Q9.1).
     mailto = os.environ.get("THINQEE_CONTACT_EMAIL")
     # A browser sends its origin without the slash an address copied from it ends in.

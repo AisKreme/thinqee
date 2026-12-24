@@ -18,6 +18,7 @@ validate the KB themselves) and ``warm`` (``serve`` warms the chip cache at star
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import typer
 from rich import box
@@ -27,6 +28,7 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
+from typer.core import TyperGroup
 
 from thinqee import __version__
 from thinqee.config import ConfigError, get_settings
@@ -37,14 +39,32 @@ from thinqee.kb.loader import KBValidationError, load_kb
 _START, _GROW = "Start here", "Grow your knowledge"
 _GATE, _LOOP, _EXTRA = "Quality gate", "Learning loop", "Face & integrations"
 
+console = Console()
+err_console = Console(stderr=True)
+
+
+class _Commands(TyperGroup):
+    """All commands. Whatever the owner can put right (a broken note, a wrong setting) ends in one
+    message that says what it is. A traceback is for bugs."""
+
+    def invoke(self, ctx) -> Any:
+        try:
+            return super().invoke(ctx)
+        except KBValidationError as exc:
+            err_console.print(f"[bold red]Cannot load knowledge base.[/bold red]\n{escape(str(exc))}")
+        except ConfigError as exc:
+            err_console.print(f"[bold red]{escape(str(exc))}[/bold red]")
+        raise typer.Exit(code=1)
+
+
 app = typer.Typer(
     name="thinqee",
+    cls=_Commands,
     help="An honest, cite-or-abstain persona engine. Point it at a signed knowledge base.",
     no_args_is_help=True,
     add_completion=True,  # Typer's own shell-completion install/show commands (--install-completion)
+    pretty_exceptions_show_locals=False,  # an older Typer shows them by default, and with them the API key
 )
-console = Console()
-err_console = Console(stderr=True)
 
 
 def _version_callback(value: bool) -> None:
@@ -227,12 +247,8 @@ def ask(
     joined = " ".join(question).strip() if question else ""
 
     settings = get_settings(kb_path)
-    try:
-        kb = load_kb(settings.kb_path, persona_name=settings.persona_name,
-                     prompt_version=settings.prompt_version)
-    except KBValidationError as exc:
-        err_console.print(f"[bold red]Cannot load knowledge base.[/bold red]\n{escape(str(exc))}")
-        raise typer.Exit(code=1)
+    kb = load_kb(settings.kb_path, persona_name=settings.persona_name,
+                 prompt_version=settings.prompt_version)
     model = _load_model_or_exit(settings)
     fast_model = _fast_model_or(settings, model)  # gatekeeper on AI_MODEL_FAST if set (ADR-016)
 
@@ -358,11 +374,7 @@ def _load_model_or_exit(settings):
             "Install with:  " + escape("pip install 'thinqee[agents]'")
         )
         raise typer.Exit(code=1)
-    try:
-        return build_model(settings)
-    except ConfigError as exc:
-        err_console.print(f"[bold red]{escape(str(exc))}[/bold red]")
-        raise typer.Exit(code=1)
+    return build_model(settings)
 
 
 def _fast_model_or(settings, model):
@@ -563,19 +575,10 @@ def serve(
         raise typer.Exit(code=1)
 
     settings = get_settings(kb_path)
-    try:
-        kb = load_kb(settings.kb_path, persona_name=settings.persona_name,
-                     prompt_version=settings.prompt_version)
-    except KBValidationError as exc:
-        err_console.print(f"[bold red]Cannot load knowledge base.[/bold red]\n{escape(str(exc))}")
-        raise typer.Exit(code=1)
+    kb = load_kb(settings.kb_path, persona_name=settings.persona_name,
+                 prompt_version=settings.prompt_version)
     _lint_or_exit(kb)  # the checks that used to gate `build`; a bad KB never reaches the public
-
-    try:
-        application = create_app(settings, kb=kb)
-    except ConfigError as exc:
-        err_console.print(f"[bold red]{escape(str(exc))}[/bold red]")
-        raise typer.Exit(code=1)
+    application = create_app(settings, kb=kb)
 
     if warm and os.environ.get("THINQEE_WARM") != "0":
         _start_warm_thread(settings, kb)

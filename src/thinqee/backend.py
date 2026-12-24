@@ -28,7 +28,7 @@ from pydantic_ai.providers import infer_provider_class
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings, merge_model_settings
 
-from thinqee.config import PROVIDER_ENV, ConfigError, Settings
+from thinqee.config import PROVIDER_ENV, ConfigError, Settings, number
 
 
 class _WithSettings(WrapperModel):
@@ -43,20 +43,13 @@ class _WithSettings(WrapperModel):
         return merge_model_settings(self.wrapped.settings, self._own)
 
 
-def _number(name: str, value: str, kind: type) -> Any:
-    try:
-        return kind(value)
-    except ValueError:
-        raise ConfigError(f"{name}={value!r} is not a number the model could use.") from None
-
-
 def _model_settings(settings: Settings) -> ModelSettings:
     """What the owner set about how to ask the model; anything unset is left to the provider."""
     wanted = OpenAIChatModelSettings()
     if settings.temperature:
-        wanted["temperature"] = _number("AI_TEMPERATURE", settings.temperature, float)
+        wanted["temperature"] = number("AI_TEMPERATURE", settings.temperature, float)
     if settings.max_output_tokens:
-        wanted["max_tokens"] = _number("AI_MAX_OUTPUT_TOKENS", settings.max_output_tokens, int)
+        wanted["max_tokens"] = number("AI_MAX_OUTPUT_TOKENS", settings.max_output_tokens)
     if settings.reasoning_effort:
         effort = cast(Any, settings.reasoning_effort)
         if settings.is_custom_endpoint:

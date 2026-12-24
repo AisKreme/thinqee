@@ -105,6 +105,18 @@ too: it used to compare an edit that was not committed yet with itself.
 the start of the server name a setting that cannot work, and a lean install names the missing extra
 again instead of crashing. `docs/deploy.md` shows how to use any OpenAI-compatible provider.
 
+### Mistakes end in an explanation
+
+A note with broken frontmatter, the mistake every newcomer makes first, ended every command in a page of
+traceback. So did an eval set that does not parse and a file that is not saved as UTF-8. Each now ends in
+one message with the name of the file and the problem, and a byte order mark from a Windows editor is no
+problem at all. A numeric setting with a typo stops the start with its name. `THINQEE_TRUST_PROXY=true`
+used to count as no proxy, so that all visitors shared one allowance.
+
+With an older Typer, such a traceback also printed the local variables, among them `AI_API_KEY`. If you
+have posted one anywhere, replace that key. No traceback shows local variables now, and the settings no
+longer print the key.
+
 ### Packages and containers
 
 - Every lower bound in `pyproject.toml` is the oldest version that has no known vulnerability and passes

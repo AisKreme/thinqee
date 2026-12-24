@@ -71,6 +71,23 @@ def test_missing_frontmatter_fails(tmp_path: Path) -> None:
         load_kb(tmp_path)
 
 
+def test_a_file_from_a_windows_editor_loads(tmp_path: Path) -> None:
+    """Some of them put a byte order mark in front of UTF-8."""
+    _write_kb(tmp_path, {"methods/x.md": VALID_NOTE})
+    for file in (tmp_path / "persona.md", tmp_path / "methods/x.md"):
+        file.write_bytes(b"\xef\xbb\xbf" + file.read_bytes())
+    kb = load_kb(tmp_path)
+    assert kb.notes and not kb.persona.startswith("\ufeff")
+
+
+@pytest.mark.parametrize("name", ["persona.md", "guardrails.md", "values.md", "voice.yaml"])
+def test_a_file_that_is_not_utf8_is_named(tmp_path: Path, name: str) -> None:
+    _write_kb(tmp_path, {"methods/x.md": VALID_NOTE})
+    (tmp_path / name).write_bytes("Grüße: ja".encode("cp1252"))
+    with pytest.raises(KBValidationError, match=f"{name}.*UTF-8"):
+        load_kb(tmp_path)
+
+
 def test_unknown_type_fails(tmp_path: Path) -> None:
     _write_kb(tmp_path, {"methods/x.md": VALID_NOTE.replace("type: method", "type: bogus")})
     with pytest.raises(KBValidationError, match="type"):
