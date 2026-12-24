@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -390,11 +391,19 @@ def test_doctor_names_the_files_that_still_wait_for_the_owner(tmp_path) -> None:
     for name in ("voice.yaml", "guardrails.md", "chips.yaml", "persona.md", "methods/example-method.md"):
         assert name in r.output, r.output
 
-    for file in knowledge.rglob("*.*"):
-        text = file.read_text(encoding="utf-8")
-        file.write_text(text.replace("DELETE-ME", "mine").replace("DELETE ME", "Mine"), encoding="utf-8")
+    for file in knowledge.rglob("*.*"):  # filled in, and the comments around it left alone
+        text = file.read_text(encoding="utf-8").replace("DELETE ME — ", "")
+        file.write_text(re.sub("<!-- DELETE-ME:.*?-->", "", text), encoding="utf-8")
+    assert "DELETE ME" in (knowledge / "voice.yaml").read_text(encoding="utf-8")
     r = runner.invoke(app, ["doctor", "--kb", str(knowledge)], env=READY)
-    assert r.exit_code == 0 and "voice.yaml present" in r.output and "guardrails.md" not in r.output, r.output
+    assert r.exit_code == 0 and "voice.yaml present" in r.output and "thinqee init" not in r.output, r.output
+
+
+@pytest.mark.parametrize("demo", ["qee", "anna"])
+def test_the_demos_are_not_taken_for_an_unfinished_workspace(demo) -> None:
+    """Qee's note about the setup talks about the examples from `init`."""
+    r = runner.invoke(app, ["doctor", "--kb", f"examples/{demo}"], env=READY)
+    assert "thinqee init" not in r.output, r.output
 
 
 @pytest.mark.parametrize(("file", "content", "line"), [

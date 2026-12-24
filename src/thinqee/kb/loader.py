@@ -43,8 +43,8 @@ LANGUAGES_FILE = "languages.yaml"
 _FRONTMATTER_FENCE = re.compile(r"^---[ \t]*$", re.MULTILINE)
 
 
-# `thinqee init` marks with this what only the owner can fill in.
-UNFINISHED = re.compile(r"DELETE[ -]ME")
+# `thinqee init` marks with this what only the owner can fill in. A sentence about it is no mark.
+UNFINISHED = re.compile(r"DELETE ME —|DELETE-ME:")
 
 
 def unfinished_files(root: Path) -> list[str]:
