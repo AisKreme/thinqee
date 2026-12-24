@@ -45,7 +45,7 @@ def detect_language(text: str, kb: "KnowledgeBase | None" = None) -> str:
 # learning/mailer.py with ``{question}``/``{answer_gist}``/``{terminal_url}`` interpolated per item.
 NEUTRAL: dict[str, str] = {
     "decline_line": "That question can't be answered from the signed notes.",
-    # ADR-029: the honest abstention served when the runtime grounding invariant strips an answer that
+    # ADR-029: the honest abstention, served for every question the notes don't cover and for an answer that
     # cited nothing valid — cite-or-abstain in the serving path. Neutral copy; a persona voices its own.
     "no_coverage_line": "That isn't in the signed notes.",
     # Slice 1 (ADR-026): the two deterministic-privacy declines. Neutral service copy (no first person,

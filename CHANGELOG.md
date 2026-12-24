@@ -25,6 +25,9 @@ turned up.
   shape as always, with a line to show in `answer`.
 - **The default model** is `mistral:mistral-small-latest`, because Mistral retires Medium in April 2027.
   An instance that sets `AI_MODEL` keeps its model.
+- **Declines and "not in my notes"** are lines from `voice.yaml` and `guardrails.md` now, word for word.
+  Read yours again: `decline_line` also answers off-topic questions, and `no_coverage_line` every question
+  your notes don't cover.
 - **`THINQEE_DAILY_BUDGET`** counts the questions that may reach the model, answered or not.
 - **`THINQEE_TRUST_PROXY`** is the number of proxies in front of the server. For one proxy that is `1`,
   as before.
@@ -59,6 +62,13 @@ never the question. Evals and the command line keep their patience.
   used to lock the owner out.
 - `AI_API_KEY` is handed to the provider and no longer copied into the environment, where every child
   process inherited it. The start-up banner of pydantic-ai is off: it looks for updates online.
+
+### No answer, nothing made up
+
+An answer needs a signed source, and code checks that since 0.9. When the model abstained, its own sentence
+went out unchecked, and with it whatever it had made up or been talked into repeating. Now the visitor
+reads a sentence the owner wrote: the line from `guardrails.md` if the model repeated one word for word,
+otherwise `decline_line` or `no_coverage_line`. `thinqee init` asks for both.
 
 ### A corrected note is never answered from the old cache
 

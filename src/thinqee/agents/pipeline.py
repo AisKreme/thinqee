@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from thinqee import voice
@@ -34,6 +35,7 @@ _DETERMINISTIC_DECLINE_REASONS = {"injection", "empty", "too_long", "smalltalk",
 # Reason → the voice.yaml key for its in-voice decline line (everything else uses the generic one).
 _PRIVACY_VOICE = {"third_party": "decline_third_party", "private": "decline_private"}
 _NO_STANCE = "No documented stance on that — ask the real person."
+_QUOTES = "\"“”„«»"
 
 
 def _decline_line(reason: str | None, question: str, kb: KnowledgeBase) -> str:
@@ -43,20 +45,34 @@ def _decline_line(reason: str | None, question: str, kb: KnowledgeBase) -> str:
     return voice.line(key, kb, lang=voice.detect_language(question, kb))
 
 
+def _guardrail_line(text: str, kb: KnowledgeBase) -> str | None:
+    """``text``, if it is one of the decline lines the owner wrote: ``guardrails.md`` lists them in
+    quotes, one per topic, and the persona contract asks the model to repeat one word for word."""
+    line = " ".join(text.split()).strip(_QUOTES)
+    listed = " ".join(kb.guardrails.split())
+    return line if line and re.search(f"[{_QUOTES}]{re.escape(line)}[{_QUOTES}]", listed) else None
+
+
 def _enforce_grounding(verdict: str, answer: str, sources: list[str], kb: KnowledgeBase,
                        question: str) -> tuple[str, str, list[str]]:
     """Cite-or-abstain as a RUNTIME invariant (ADR-029). An ``answer`` must cite at least one real,
     signed, citable note. Strip any invalid/unsigned/hallucinated citations; keep the answer when ≥1
-    valid source remains; downgrade to ``no_coverage`` — with the honest abstain line — when none do.
-    Guarantees the serving path never emits an answer grounded in nothing real, whatever the model said;
-    every surface (API, MCP, CLI) inherits it because they all run this pipeline."""
-    if verdict != Verdict.ANSWER:
-        return verdict, answer, sources
-    valid = [s for s in sources if kb.citable_source(s)]
-    if valid:
-        return verdict, answer, valid
-    return (Verdict.NO_COVERAGE,
-            voice.line("no_coverage_line", kb, lang=voice.detect_language(question, kb)), [])
+    valid source remains; downgrade to ``no_coverage`` when none do.
+
+    An abstention has no source to check the model's wording against, so the wording is not the model's:
+    what a visitor reads is a sentence the owner wrote. Guarantees the serving path never emits text
+    grounded in nothing real, whatever the model said; every surface (API, MCP, CLI) inherits it because
+    they all run this pipeline."""
+    if verdict == Verdict.ANSWER:
+        valid = [s for s in sources if kb.citable_source(s)]
+        if valid:
+            return verdict, answer, valid
+        verdict = Verdict.NO_COVERAGE
+    if verdict == Verdict.NO_COVERAGE:
+        answer = voice.line("no_coverage_line", kb, lang=voice.detect_language(question, kb))
+    else:
+        answer = _guardrail_line(answer, kb) or _decline_line(None, question, kb)
+    return verdict, answer, []
 
 
 def _perspective(question: str, kb: KnowledgeBase, model: "Model",
@@ -132,6 +148,6 @@ def ask(
             answer=answer,
             sources=sources,
             language=ans.language,
-            template_refs=ans.template_refs,
+            template_refs=ans.template_refs if verdict == Verdict.ANSWER else [],
             lane=gate.lane,
         )

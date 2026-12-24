@@ -19,7 +19,8 @@ The defense is **architectural, defense-in-depth**:
 1. **Grounding is the boundary.** The Answerer is *cite-or-abstain*: it only ever emits text grounded
    in the persona's **signed** notes, and it names the notes it used. It cannot leak a system prompt,
    because the system prompt is not a citable note — there is no privileged content for an injection
-   to exfiltrate, and no privileged action for it to trigger.
+   to exfiltrate, and no privileged action for it to trigger. When it abstains, the visitor reads a line
+   the owner wrote, never the model's own wording.
 2. **Least privilege.** The model has no tools, no file access, no network, no ability to act. The
    worst a successful injection can do is get an off-topic or wrong-lane *answer* — still drawn only
    from signed notes — not a data leak or a side effect.

@@ -130,6 +130,13 @@ def test_init_deploy_writes_parseable_deployment_files(tmp_path) -> None:
     assert "api" in compose["services"] and compose["services"]["api"]["build"] == "."
 
 
+def test_a_new_workspace_asks_for_the_lines_a_question_can_end_in(tmp_path) -> None:
+    """A line nobody is asked for is one the persona speaks like a machine."""
+    _init(tmp_path)
+    voice = load_kb(tmp_path / "knowledge", persona_name="bruno").voice
+    assert {"decline_line", "no_coverage_line", "unavailable"} <= set(voice)
+
+
 def test_a_new_workspace_pins_the_engine_in_one_place(tmp_path) -> None:
     """ADR-024: pin it. The laptop, the eval gate and the container then run the same engine, and an
     update is one changed line."""

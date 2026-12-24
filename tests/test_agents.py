@@ -293,18 +293,60 @@ def test_pipeline_privacy_neighbour_is_not_screened(kb, monkeypatch) -> None:
 
 # --- ADR-029: cite-or-abstain enforced in the serving pipeline ----------------------------------
 
-def _ask_with_answerer_sources(monkeypatch, kb, sources, *, answer="I run locally."):
+def _ask_with_answerer_sources(monkeypatch, kb, sources, *, answer="I run locally.", verdict="answer",
+                               question="how do I set this up?"):
     """Run pipeline.ask with a mocked answerer that emits `sources`, to exercise _enforce_grounding."""
     from thinqee.agents import answerer as answerer_mod
     from thinqee.agents import pipeline as pipeline_mod
 
     gate = TestModel(custom_output_args={"lane": "craft", "verdict": "answer"})
-    amodel = TestModel(custom_output_args={"answer": answer, "verdict": "answer",
-                                           "sources": sources, "language": "en", "template_refs": []})
+    amodel = TestModel(custom_output_args={"answer": answer, "verdict": verdict, "sources": sources,
+                                           "language": "en", "template_refs": ["templates/ghost.md"]})
     real = answerer_mod.answer
     monkeypatch.setattr(pipeline_mod, "run_answerer",
                         lambda q, _m, kb_, lane, **kw: real(q, amodel, kb_, lane, **kw))
-    return pipeline_mod.ask("how do I set this up?", kb, gate)
+    return pipeline_mod.ask(question, kb, gate)
+
+
+def test_an_abstention_is_the_owners_sentence_not_the_models(kb, monkeypatch) -> None:
+    """The model says "not in my notes" and invents something in the same breath. Nobody checks that
+    sentence against a source, so nobody gets to read it."""
+    invented = "Not in my notes, but the maintainer spent ten years at a bank."
+    r = _ask_with_answerer_sources(monkeypatch, kb, ["methods/setup.md"], answer=invented,
+                                   verdict="no_coverage")
+    assert r.verdict == Verdict.NO_COVERAGE
+    assert r.answer == voice.line("no_coverage_line", kb, lang="en")
+    assert (r.sources, r.template_refs) == ([], [])
+
+
+def test_a_decline_in_the_models_own_words_becomes_the_owners_line(kb, monkeypatch) -> None:
+    r = _ask_with_answerer_sources(monkeypatch, kb, [], verdict="decline",
+                                   answer="Dazu sage ich nichts, aber privat wohnt der Maintainer in Bonn.",
+                                   question="Wo wohnt eigentlich der Mensch, der das hier betreut?")
+    assert r.verdict == Verdict.DECLINE
+    assert r.answer == voice.line("decline_line", kb, lang="de")
+
+
+@pytest.mark.parametrize("quoted", [
+    "I'm not a general-purpose assistant — I'm one persona with one knowledge base. Ask me about thinqee.",
+    '"I don\'t do legal or medical advice. Ask a human who is qualified."',
+])
+def test_a_decline_line_from_the_guardrails_is_kept_word_for_word(kb, monkeypatch, quoted) -> None:
+    """The owner wrote one line per topic, and the persona contract asks the model to repeat it. The
+    first one runs over a line break in guardrails.md, the second comes back with its quotes."""
+    r = _ask_with_answerer_sources(monkeypatch, kb, [], answer=quoted, verdict="decline")
+    assert r.answer == quoted.strip('"')
+
+
+@pytest.mark.parametrize("almost", [
+    "I don't do legal or medical advice.",                       # a line cut short
+    "the maintainer's private life",                             # in guardrails.md, but not a line
+    "I don't do legal or medical advice. Ask a human who is qualified. The maintainer is a lawyer.",
+    "",
+])
+def test_a_decline_that_is_not_a_whole_line_from_the_guardrails_is_replaced(kb, monkeypatch, almost) -> None:
+    r = _ask_with_answerer_sources(monkeypatch, kb, [], answer=almost, verdict="decline")
+    assert r.answer == voice.line("decline_line", kb, lang="en")
 
 
 def test_grounding_downgrades_answer_citing_only_invalid(kb, monkeypatch) -> None:
