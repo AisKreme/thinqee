@@ -30,7 +30,7 @@ import os
 from typing import Any, Callable
 
 from thinqee import voice
-from thinqee.config import Settings, get_settings
+from thinqee.config import ConfigError, Settings, get_settings
 
 # The rate-limit and budget lines are spoken AS the persona, so the engine keeps only neutral
 # service copy (thinqee/voice.py) and the persona voices them in its `voice.yaml`. Same reason there
@@ -163,7 +163,10 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     if os.environ.get("THINQEE_MCP") == "1":
         from contextlib import asynccontextmanager
 
-        from mcp.server.transport_security import TransportSecuritySettings
+        try:
+            from mcp.server.transport_security import TransportSecuritySettings
+        except ImportError:
+            raise ConfigError("THINQEE_MCP=1 needs the MCP extra: pip install 'thinqee[mcp]'") from None
 
         from thinqee.mcp.server import build_mcp_server
 

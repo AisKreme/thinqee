@@ -8,6 +8,7 @@ services:
     env_file: .env            # AI_API_KEY, AI_MODEL, THINQEE_ALLOWED_ORIGINS, THINQEE_CONTACT_EMAIL…
     environment:
       THINQEE_DATA_DIR: /data
+      THINQEE_TRUST_PROXY: ${THINQEE_TRUST_PROXY:-1}  # how many proxies are in front: Caddy
       # Uncomment to enable self-hosted tracing (ADR-006); needs the [observability] extra in the image.
       # PHOENIX_COLLECTOR_ENDPOINT: http://phoenix:6006/v1/traces
     volumes:
@@ -16,10 +17,12 @@ services:
       - "8000"
     ports:
       - "127.0.0.1:8000:8000"   # local only; Caddy (below) terminates TLS in production
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
 
   # Self-hosted observability (ADR-006). Enable with: docker compose --profile obs up -d
   phoenix:
-    image: arizephoenix/phoenix:latest
+    image: arizephoenix/phoenix:version-23.2.0
     profiles: ["obs"]
     restart: unless-stopped
     ports:
@@ -28,11 +31,11 @@ services:
       - phoenix_data:/mnt/data
 
   caddy:
-    image: caddy:2
+    image: caddy:2.11
     profiles: ["tls"]
     restart: unless-stopped
     environment:
-      DOMAIN: ${DOMAIN:?set DOMAIN to your EU hostname}
+      DOMAIN: ${DOMAIN:-localhost}   # your hostname; without one, https://localhost for a try
     ports:
       - "80:80"
       - "443:443"

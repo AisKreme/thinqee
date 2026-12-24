@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from thinqee import __version__
 from thinqee.config import DEFAULT_MODEL
 
 _ENV_EXAMPLE = """\
@@ -295,16 +296,18 @@ _VOICE_RUBRIC = """\
 _CI = """\
 name: ci
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   gate-self-test:
     # Proves the eval gate catches a broken refusal. Deterministic — no API key.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install "thinqee[agents]"
+      - run: pip install -r requirements.txt
       - run: thinqee eval --self-test --kb knowledge
   eval-gate:
     # The real gate. Runs only where an AI_API_KEY secret is configured.
@@ -315,13 +318,19 @@ jobs:
       AI_MODEL: {model}
       PERSONA_NAME: {name}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install "thinqee[agents]"
+      - run: pip install -r requirements.txt
       - if: ${{{{ env.AI_API_KEY != '' }}}}
         run: thinqee eval --mode full --kb knowledge
+"""
+
+_REQUIREMENTS = """\
+# The engine this persona runs on, pinned: your laptop, CI and the container all install from here.
+# To update, change the version, run `thinqee eval`, deploy.
+thinqee[agents,api]=={version}
 """
 
 _GITIGNORE = """\
@@ -335,11 +344,11 @@ __pycache__/
 _README = """\
 # {name} — a thinqee persona instance
 
-Built on the open-source [thinqee](https://github.com/thinqee/thinqee) engine. The persona is the
+Built on the open-source [thinqee](https://github.com/AisKreme/thinqee) engine. The persona is the
 `knowledge/` corpus below; the engine answers strictly from it, in your voice, or abstains.
 
 ## Quickstart
-1. `pip install thinqee` (or `uvx thinqee`)
+1. `pip install -r requirements.txt`
 2. `cp .env.example .env` and configure a model (Option A = keyless local Ollama).
 3. Replace the DELETE-ME example notes in `knowledge/` with your own, signed notes.
 4. `thinqee ask "…"` → `thinqee eval --mode refusals-only` → `thinqee serve`.
@@ -395,6 +404,7 @@ Merging this PR **is** the signature on these notes (Axiom 1). Before you approv
 _FILES = {
     ".env.example": _ENV_EXAMPLE,
     ".gitignore": _GITIGNORE,
+    "requirements.txt": _REQUIREMENTS,
     "README.md": _README,
     ".github/CODEOWNERS": _CODEOWNERS,
     ".github/PULL_REQUEST_TEMPLATE.md": _PR_TEMPLATE,
@@ -414,7 +424,7 @@ _FILES = {
     ".github/workflows/ci.yml": _CI,
 }
 
-_NEEDS_NAME = {".env.example", "README.md", ".github/workflows/ci.yml"}
+_NEEDS_FORMAT = {".env.example", "README.md", "requirements.txt", ".github/workflows/ci.yml"}
 
 
 def _face_files() -> dict[str, str]:
@@ -451,14 +461,21 @@ ENV PYTHONUNBUFFERED=1 \\
 
 WORKDIR /app
 # Install deps first (cached), then copy the workspace so a note edit doesn't reinstall thinqee.
-RUN pip install "thinqee[api,agents]"
+COPY requirements.txt /app/
+RUN pip install -r requirements.txt
 COPY knowledge/ /app/knowledge/
 COPY prompts/ /app/prompts/
 COPY evals/ /app/evals/
 COPY faces.json /app/faces.json
 
+# The server runs without root. A new volume takes over the owner of /data from here.
+RUN useradd --system --uid 10001 thinqee && install -d -o thinqee /data
+USER thinqee
+
 VOLUME ["/data"]
 EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["python", "-c", \\
+    "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4)"]
 # Provide AI_API_KEY (+ AI_MODEL), PERSONA_NAME, THINQEE_ALLOWED_ORIGINS at runtime via .env.
 CMD ["thinqee", "serve", "--host", "0.0.0.0", "--port", "8000"]
 """,
@@ -475,6 +492,7 @@ services:
         required: false
     environment:
       THINQEE_DATA_DIR: /data
+      THINQEE_TRUST_PROXY: ${THINQEE_TRUST_PROXY:-1}  # how many proxies are in front: Caddy
       # PHOENIX_COLLECTOR_ENDPOINT: http://phoenix:6006/v1/traces  # needs the [observability] extra
     volumes:
       - thinqee_data:/data
@@ -482,9 +500,11 @@ services:
       - "8000"
     ports:
       - "127.0.0.1:8000:8000"   # local only; Caddy terminates TLS in production
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
 
   phoenix:                      # self-hosted tracing (ADR-006): docker compose --profile obs up -d
-    image: arizephoenix/phoenix:latest
+    image: arizephoenix/phoenix:version-23.2.0
     profiles: ["obs"]
     restart: unless-stopped
     ports:
@@ -493,11 +513,11 @@ services:
       - phoenix_data:/mnt/data
 
   caddy:
-    image: caddy:2
+    image: caddy:2.11
     profiles: ["tls"]
     restart: unless-stopped
     environment:
-      DOMAIN: ${DOMAIN:?set DOMAIN to your EU hostname}
+      DOMAIN: ${DOMAIN:-localhost}   # your hostname; without one, https://localhost for a try
     ports:
       - "80:80"
       - "443:443"
@@ -543,8 +563,8 @@ def scaffold_persona(directory: str | Path, *, persona_name: str = "unnamed",
         if target.exists():
             continue  # never clobber an existing instance
         target.parent.mkdir(parents=True, exist_ok=True)
-        if rel in _NEEDS_NAME:
-            content = content.format(name=persona_name, model=DEFAULT_MODEL)
+        if rel in _NEEDS_FORMAT:
+            content = content.format(name=persona_name, model=DEFAULT_MODEL, version=__version__)
         target.write_text(content, encoding="utf-8")
         written += 1
     raw = dict(_face_files())  # raw files (no str.format): JSON/JS, and the deploy templates

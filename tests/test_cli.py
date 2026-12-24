@@ -532,14 +532,19 @@ def test_queue_groups_the_whole_learning_loop() -> None:
         assert sub in r.output, sub
 
 
-def test_ask_names_the_missing_extra_on_a_lean_install() -> None:
-    """`pip install thinqee` alone can build a knowledge base, not answer. Say so, don't crash."""
-    lean = ("import sys; sys.modules['pydantic_ai'] = None\n"  # what an absent package looks like
+@pytest.mark.parametrize(("command", "missing", "extra"), [
+    (["ask", "How do retros work?"], "pydantic_ai", "thinqee[agents]"),
+    (["serve", "--no-warm"], "mcp", "thinqee[mcp]"),  # THINQEE_MCP=1 in an image built without it
+])
+def test_a_lean_install_names_the_missing_extra(tmp_path, command, missing, extra) -> None:
+    """Say which package is missing, don't crash. In a container a crash is an endless restart."""
+    lean = (f"import sys; sys.modules[{missing!r}] = None\n"  # what an absent package looks like
             "from thinqee.cli.main import app; app()")
-    run = subprocess.run([sys.executable, "-c", lean, "ask", "How do retros work?", "--kb", "examples/qee"],
-                         env={**os.environ, **READY}, capture_output=True, text=True, timeout=60)
+    env = {**os.environ, **READY, "THINQEE_MCP": "1", "THINQEE_DATA_DIR": str(tmp_path)}
+    run = subprocess.run([sys.executable, "-c", lean, *command, "--kb", "examples/qee"],
+                         env=env, capture_output=True, text=True, timeout=60)
     assert run.returncode == 1 and "Traceback" not in run.stderr
-    assert "thinqee[agents]" in run.stderr
+    assert extra in run.stderr
 
 
 def test_doctor_names_a_model_setting_that_cannot_work() -> None:

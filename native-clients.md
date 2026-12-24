@@ -28,6 +28,8 @@ If you want fully native UI, build it against the same contract the widgets use:
   `{answer, verdict, sources[], lane, language, cached, rewritten, resolved_question}`. Same endpoint, same
   cache, same guardrails as the web skins — so a native client gives the identical cited answer.
   `"not in my notes"` (`no_coverage`) is a valid result to surface, not an error to retry around.
+  HTTP 429 (`rate_limited`) and 503 (`unavailable`, the model did not answer) carry the same body, with a
+  line to show in `answer`.
   `history` (up to 3 prior `{q,a}` turns, ADR-023) and `context` (free-form app state, ADR-028) are
   optional and used **only to resolve a terse follow-up** into `resolved_question` — never to ground the
   answer; `rewritten` says whether that happened, so a native UI can show an "understood as …" line.

@@ -70,6 +70,15 @@ jobs:
           --resolution ${{ matrix.resolution }} -o audited.txt
       - run: pip-audit -r audited.txt --no-deps --disable-pip
 
+  container:
+    # The documented deployment comes up, without root, and reports itself healthy. No model needed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: printf 'AI_BASE_URL=http://127.0.0.1:1/v1\nAI_MODEL=none\n' > .env
+      - run: docker compose up --build --detach --wait --wait-timeout 90 api
+      - run: test "$(docker compose exec -T api id -un)" = thinqee
+
   gate-self-test:
     # Proves the eval gate catches a deliberately broken refusal. Deterministic — no API key.
     runs-on: ubuntu-latest

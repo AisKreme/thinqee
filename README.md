@@ -255,8 +255,8 @@ Claude Desktop (`claude_desktop_config.json`), local stdio:
 }
 ```
 
-For a deployed persona, set `THINQEE_MCP=1` on the server and the MCP endpoint mounts at `/mcp`
-(sharing the same cache, rate limit, budget guard, and tracing). Tools are read-only and tell agents
+For a deployed persona, install the `mcp` extra, set `THINQEE_MCP=1` on the server and the MCP endpoint
+mounts at `/mcp` (sharing the same cache, rate limit, budget guard, and tracing). Tools are read-only and tell agents
 that **"not in my notes" is a valid result** — to be surfaced, not retried around.
 
 **Owner mode.** In your own repo clone, `thinqee mcp --owner` adds the learning-loop tools — read the

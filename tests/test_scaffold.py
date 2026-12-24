@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
+import pytest
 from pydantic_ai.models.test import TestModel
 
+from thinqee import __version__
 from thinqee.agents.pipeline import ask
 from thinqee.config import DEFAULT_MODEL
 from thinqee.evals.dataset import load_eval_set
 from thinqee.evals.runner import gate_decision, gate_self_test, run_eval
 from thinqee.kb.loader import load_kb
 from thinqee.scaffold import scaffold_persona
+
+
+REPO = Path(__file__).resolve().parents[1]
 
 
 def _init(tmp: Path, name: str = "bruno") -> Path:
@@ -72,9 +78,8 @@ def test_the_default_model_has_one_name_everywhere(tmp_path) -> None:
     """Providers retire models. A name left behind in a template is a broken first start for everyone
     who begins with it, so whoever changes the default is told about every place that names it."""
     _init(tmp_path)
-    repo = Path(__file__).resolve().parents[1]
-    places = [repo / "README.md", repo / ".env.example", repo / "docs" / "deploy.md",
-              repo / ".github" / "workflows" / "ci.yml",
+    places = [REPO / "README.md", REPO / ".env.example", REPO / "docs" / "deploy.md",
+              REPO / ".github" / "workflows" / "ci.yml",
               tmp_path / ".env.example", tmp_path / ".github" / "workflows" / "ci.yml"]
     assert [str(p) for p in places if DEFAULT_MODEL not in p.read_text(encoding="utf-8")] == []
     assert [str(p) for p in places if "mistral-medium" in p.read_text(encoding="utf-8")] == []
@@ -123,11 +128,49 @@ def test_init_deploy_writes_parseable_deployment_files(tmp_path) -> None:
     assert "api" in compose["services"] and compose["services"]["api"]["build"] == "."
 
 
+def test_a_new_workspace_pins_the_engine_in_one_place(tmp_path) -> None:
+    """ADR-024: pin it. The laptop, the eval gate and the container then run the same engine, and an
+    update is one changed line."""
+    scaffold_persona(tmp_path, persona_name="bruno", deploy=True)
+    assert f"\nthinqee[agents,api]=={__version__}\n" in (tmp_path / "requirements.txt").read_text()
+    for name in ("Dockerfile", ".github/workflows/ci.yml", "README.md"):
+        text = (tmp_path / name).read_text()
+        assert "pip install -r requirements.txt" in text, name
+        assert "pip install thinqee" not in text and 'install "thinqee' not in text, name
+
+
 def test_deploy_dockerfile_installs_from_pypi_not_source(tmp_path) -> None:
     """The whole reason the flag exists: a persona has no `src/`, so it must NOT source-install."""
     scaffold_persona(tmp_path, persona_name="bruno", deploy=True)
     dockerfile = (tmp_path / "Dockerfile").read_text()
-    assert 'pip install "thinqee[api,agents]"' in dockerfile   # from PyPI
     assert "pip install -e" not in dockerfile                  # not an editable/source install
     assert "COPY . /app" not in dockerfile                     # copies only the signed workspace
     assert "COPY knowledge/" in dockerfile
+
+
+@pytest.mark.parametrize("shipped_by", ["the engine", "a new workspace"])
+def test_the_deployment_is_locked_down(tmp_path, shipped_by) -> None:
+    import yaml
+
+    folder = REPO
+    if shipped_by == "a new workspace":
+        folder = tmp_path
+        scaffold_persona(folder, persona_name="bruno", deploy=True)
+    dockerfile = (folder / "Dockerfile").read_text()
+    services = yaml.safe_load((folder / "docker-compose.yml").read_text())["services"]
+    assert "\nUSER thinqee\n" in dockerfile and "\nHEALTHCHECK " in dockerfile
+    api = services["api"]
+    assert api["cap_drop"] == ["ALL"] and api["security_opt"] == ["no-new-privileges:true"]
+    # Only Caddy or a proxy on the same machine can reach the port, so its X-Forwarded-For counts.
+    assert api["ports"] == ["127.0.0.1:8000:8000"]
+    assert api["environment"]["THINQEE_TRUST_PROXY"] == "${THINQEE_TRUST_PROXY:-1}"
+    images = [service["image"] for service in services.values() if "image" in service]
+    assert images and all(re.search(r":\D*\d+\.\d+", image) for image in images), images
+
+
+def test_the_api_starts_without_a_domain(tmp_path) -> None:
+    """Compose fills in every variable of the file, also for services nobody asked for. A required
+    DOMAIN for Caddy therefore stopped the documented `docker compose up -d api`."""
+    scaffold_persona(tmp_path, persona_name="bruno", deploy=True)
+    for folder in (REPO, tmp_path):
+        assert ":?" not in (folder / "docker-compose.yml").read_text()
