@@ -75,30 +75,50 @@ class Settings:
     interviewer_model: str | None = None
     librarian_model: str | None = None
     digest_model: str | None = None
+    # How ``model`` is asked, as written in the environment; ``build_model`` checks and applies them.
+    # Unset, the provider's own defaults hold.
+    reasoning_effort: str | None = None
+    temperature: str | None = None
+    max_output_tokens: str | None = None
+    # ``tool`` (default) or ``json_schema``: how a custom endpoint is asked for structured output.
+    output_mode: str | None = None
+
+    def _with_model(self, model: str | None) -> "Settings":
+        """This configuration with a role's own model, or *self* (identity) when the role has none, so a
+        caller can skip a second ``build_model`` with an ``is`` check. Roles share ``base_url`` and
+        ``api_key``; one on a *different* endpoint than the answerer is out of scope (ADR-016).
+
+        A role's own model starts from its own defaults: what suits the answering model can be a poor
+        fit for another one, or not even valid there."""
+        if not model:
+            return self
+        return replace(self, model=model, reasoning_effort=None, temperature=None, max_output_tokens=None)
+
+    def _for_drafts(self, model: str | None) -> "Settings":
+        """The same for a role that writes whole notes. The length limit is meant for answers to
+        visitors and would cut a draft off in the middle."""
+        role = self._with_model(model)
+        return replace(role, max_output_tokens=None) if role.max_output_tokens else role
 
     def for_judge(self) -> "Settings":
-        """Settings with ``model`` swapped for the eval judge, or ``self`` when unset.
-
-        Returns *self* (identity) when no override is set so a caller can skip a second
-        ``build_model`` with an ``is`` check. The judge shares ``base_url``/``api_key`` — a judge on a
-        *different* custom endpoint than the answerer is out of scope (ADR-016)."""
-        return replace(self, model=self.judge_model) if self.judge_model else self
+        """Settings for the eval judge, or ``self`` when unset."""
+        return self._with_model(self.judge_model)
 
     def for_fast(self) -> "Settings":
-        """Settings with ``model`` swapped for the gatekeeper, or ``self`` when unset (identity)."""
-        return replace(self, model=self.fast_model) if self.fast_model else self
+        """Settings for the gatekeeper, or ``self`` when unset."""
+        return self._with_model(self.fast_model)
 
     def for_interviewer(self) -> "Settings":
         """Settings for the gap interviewer (questions + draft notes), or ``self`` when unset."""
-        return replace(self, model=self.interviewer_model) if self.interviewer_model else self
+        return self._for_drafts(self.interviewer_model)
 
     def for_librarian(self) -> "Settings":
         """Settings for the librarian (ingest distil / site distil / synthesis), or ``self``."""
-        return replace(self, model=self.librarian_model) if self.librarian_model else self
+        return self._for_drafts(self.librarian_model)
 
     def for_digest(self) -> "Settings":
         """Settings for the weekly digest's gap clustering, or ``self`` when unset."""
-        return replace(self, model=self.digest_model) if self.digest_model else self
+        return self._for_drafts(self.digest_model)
 
     def role_models(self) -> dict[str, str]:
         """The effective model slug per role — for the console's read-only display and ``doctor``.
@@ -171,6 +191,10 @@ def get_settings(kb_path: str | os.PathLike[str] | None = None) -> Settings:
         interviewer_model=_env("AI_MODEL_INTERVIEWER"),
         librarian_model=_env("AI_MODEL_LIBRARIAN"),
         digest_model=_env("AI_MODEL_DIGEST"),
+        reasoning_effort=_env("AI_REASONING_EFFORT"),
+        temperature=_env("AI_TEMPERATURE"),
+        max_output_tokens=_env("AI_MAX_OUTPUT_TOKENS"),
+        output_mode=_env("AI_OUTPUT_MODE"),
         # NOTE: no decline_line here. It is persona voice, so it is resolved against the loaded KB
         # by `thinqee.voice.line()` — one source of truth, not two.
         data_dir=Path(_env("THINQEE_DATA_DIR", "data") or "data"),

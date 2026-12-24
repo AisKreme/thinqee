@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from model_server import ModelServer
+
 
 @pytest.fixture(autouse=True)
 def _clean_owner_token(monkeypatch):
@@ -15,3 +17,11 @@ def _clean_owner_token(monkeypatch):
     routes under other tests. Clear it here; tests that need a token set it explicitly via monkeypatch.
     """
     monkeypatch.delenv("THINQEE_OWNER_TOKEN", raising=False)
+
+
+@pytest.fixture
+def model():
+    """A model on localhost, for tests about what really goes over the wire."""
+    server = ModelServer()
+    yield server
+    server.close()

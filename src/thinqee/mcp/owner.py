@@ -99,18 +99,17 @@ class LocalOwnerBackend:
         self._model_box: dict = {}
 
     def _model(self, role_settings: Any = None) -> Any:
-        # Per-role, keyed by model_id (Q26): roles that share the default share ONE built model.
+        # Per-role, keyed by its settings (Q26): roles that are asked the same way share ONE built model.
         rs = role_settings if role_settings is not None else self._settings
-        key = rs.model_id
-        if key not in self._model_box:
+        if rs not in self._model_box:
             try:
                 from thinqee.backend import build_model
             except ImportError as exc:
                 raise RuntimeError(
                     "The local owner MCP needs the agents extra — pip install 'thinqee[agents]'"
                 ) from exc
-            self._model_box[key] = build_model(rs)
-        return self._model_box[key]
+            self._model_box[rs] = build_model(rs)
+        return self._model_box[rs]
 
     def queue_list(self, status: str) -> list[dict]:
         from thinqee.api.owner import _redact  # identity-free redaction, shared with the console

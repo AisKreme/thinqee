@@ -71,8 +71,8 @@ def run_doctor(kb_path: str | Path | None = None) -> int:
                            ("interviewer model", settings.for_interviewer()),
                            ("librarian model", settings.for_librarian()),
                            ("digest model", settings.for_digest())):
-        if derived is settings:
-            continue  # not set → the role follows the main model, nothing extra to check
+        if derived.model == settings.model:
+            continue  # the role follows the main model, nothing extra to check
         r.line(_OK, label, derived.model)
         backend_ok = _check_backend(r, derived, PROVIDER_ENV) and backend_ok
 
@@ -117,22 +117,37 @@ def run_doctor(kb_path: str | Path | None = None) -> int:
 
 def _check_backend(r: _Report, settings, provider_env: dict) -> bool:
     if settings.is_custom_endpoint:
-        r.line(_OK, "backend", f"custom endpoint · model {settings.model}")
-        return True
+        return _check_model(r, settings, _OK, f"custom endpoint · model {settings.model}")
     if ":" not in settings.model:
         r.line(_FAIL, "backend", f"AI_MODEL={settings.model!r} is a bare name — use 'provider:model' "
                "(e.g. mistral:mistral-small-latest) or set AI_BASE_URL for a local endpoint")
         return False
     prefix = settings.provider_prefix
     if prefix not in provider_env:
-        r.line(_WARN, "backend", f"provider {prefix!r} unknown to the preflight — deferring to pydantic-ai")
-        return True
+        return _check_model(r, settings, _WARN,
+                            f"provider {prefix!r} unknown to the preflight — deferring to pydantic-ai")
     env_name = provider_env[prefix]
     if settings.api_key or os.environ.get(env_name):
-        r.line(_OK, "backend", f"hosted {settings.model} · key present")
-        return True
+        return _check_model(r, settings, _OK, f"hosted {settings.model} · key present")
     r.line(_FAIL, "backend", f"AI_MODEL={settings.model!r} needs a key — set AI_API_KEY or {env_name}")
     return False
+
+
+def _check_model(r: _Report, settings, mark: str, detail: str) -> bool:
+    """Build the client for real, which contacts nobody. A setting that cannot work and a provider
+    package that is missing show up here instead of at the first question."""
+    from thinqee.config import ConfigError
+
+    try:
+        from thinqee.backend import build_model
+        build_model(settings)
+    except ConfigError as exc:
+        r.line(_FAIL, "backend", str(exc))
+        return False
+    except ImportError:
+        pass  # a lean install; the list of extras below says so
+    r.line(mark, "backend", detail)
+    return True
 
 
 def _check_kb(r: _Report, settings):

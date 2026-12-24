@@ -7,6 +7,7 @@ variadic ask, --version, and doctor.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -527,3 +528,30 @@ def test_queue_groups_the_whole_learning_loop() -> None:
     assert r.exit_code == 0
     for sub in ("review", "digest", "promote", "followup", "prune"):
         assert sub in r.output, sub
+
+
+def test_ask_names_the_missing_extra_on_a_lean_install() -> None:
+    """`pip install thinqee` alone can build a knowledge base, not answer. Say so, don't crash."""
+    lean = ("import sys; sys.modules['pydantic_ai'] = None\n"  # what an absent package looks like
+            "from thinqee.cli.main import app; app()")
+    run = subprocess.run([sys.executable, "-c", lean, "ask", "How do retros work?", "--kb", "examples/qee"],
+                         env={**os.environ, **READY}, capture_output=True, text=True, timeout=60)
+    assert run.returncode == 1 and "Traceback" not in run.stderr
+    assert "thinqee[agents]" in run.stderr
+
+
+def test_doctor_names_a_model_setting_that_cannot_work() -> None:
+    result = runner.invoke(app, ["doctor", "--kb", "examples/qee"], env={**READY, "AI_TEMPERATURE": "warm"})
+    assert result.exit_code == 1 and "AI_TEMPERATURE='warm'" in result.output
+
+
+def test_doctor_lists_only_roles_with_a_model_of_their_own() -> None:
+    result = runner.invoke(app, ["doctor", "--kb", "examples/qee"],
+                           env={**READY, "AI_MAX_OUTPUT_TOKENS": "700"})
+    assert result.exit_code == 0 and "interviewer model" not in result.output
+
+
+def test_doctor_names_the_missing_provider_package() -> None:
+    result = runner.invoke(app, ["doctor", "--kb", "examples/qee"],
+                           env={**ENV, "AI_MODEL": "groq:some-model", "AI_API_KEY": "dummy"})
+    assert result.exit_code == 1 and "'pydantic-ai-slim[groq]'" in result.output.replace("\n", "")

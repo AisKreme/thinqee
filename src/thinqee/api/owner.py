@@ -119,19 +119,18 @@ def build_owner_router(settings: "Settings", kb, queue, *, gap_fn=None, draft_fn
 
     from thinqee.api.ratelimit import RateLimiter
 
-    # The interview needs a model; build each role's lazily (keyed by model_id, so roles that share
-    # the default share ONE built model), so a model-less deployment still serves the read views
+    # The interview needs a model; build each role's lazily (keyed by its settings, so roles that are
+    # asked the same way share ONE built model), so a model-less deployment still serves the read views
     # (status/queue) and only the model endpoints degrade — to a clean 503, not a 500.
     override_dir = settings.prompts_dir
     _model_box: dict = {}
 
     def _model(role_settings=None):
         rs = role_settings if role_settings is not None else settings
-        key = rs.model_id
-        if key not in _model_box:
+        if rs not in _model_box:
             from thinqee.backend import build_model
-            _model_box[key] = build_model(rs)
-        return _model_box[key]
+            _model_box[rs] = build_model(rs)
+        return _model_box[rs]
 
     def _default_gap(question: str):
         from thinqee.agents.interviewer import gap_questions

@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import pytest
+from pydantic_ai import Agent
 
+from model_server import ModelServer
+from thinqee.agents.retry import run_sync
+from thinqee.agents.schemas import GateResult
 from thinqee.backend import build_model
-from thinqee.config import ConfigError, get_settings
+from thinqee.config import ConfigError, Settings, get_settings
 
 _KEYS = ["MISTRAL_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CO_API_KEY", "AI_API_KEY"]
 
@@ -13,7 +17,8 @@ _KEYS = ["MISTRAL_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CO_API_KEY",
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch):
     for k in _KEYS + ["AI_MODEL", "AI_BASE_URL", "AI_MODEL_JUDGE", "AI_MODEL_FAST",
-                      "AI_MODEL_INTERVIEWER", "AI_MODEL_LIBRARIAN", "AI_MODEL_DIGEST"]:
+                      "AI_MODEL_INTERVIEWER", "AI_MODEL_LIBRARIAN", "AI_MODEL_DIGEST",
+                      "AI_REASONING_EFFORT", "AI_TEMPERATURE", "AI_MAX_OUTPUT_TOKENS", "AI_OUTPUT_MODE"]:
         monkeypatch.delenv(k, raising=False)
 
 
@@ -182,3 +187,85 @@ def test_model_id_custom_endpoint(monkeypatch) -> None:
     monkeypatch.setenv("AI_BASE_URL", "http://localhost:11434/v1")
     monkeypatch.setenv("AI_MODEL", "mistral-small")
     assert get_settings().model_id == "custom:http://localhost:11434/v1:mistral-small"
+
+
+# --- how the model is asked -------------------------------------------------------------------
+
+
+def _sent(model: ModelServer, settings: Settings | None = None) -> dict:
+    """What leaves the process when an agent runs on the configured model."""
+    model.requests.clear()
+    run_sync(Agent(build_model(settings or get_settings()), output_type=GateResult), "hi")
+    return model.requests[0]
+
+
+def test_the_model_is_asked_the_way_the_owner_set_it(monkeypatch, model) -> None:
+    monkeypatch.setenv("AI_BASE_URL", model.url)
+    monkeypatch.setenv("AI_MODEL", "some-model")
+    assert not {"reasoning_effort", "temperature", "max_tokens"} & _sent(model).keys()
+    monkeypatch.setenv("AI_REASONING_EFFORT", "none")
+    monkeypatch.setenv("AI_TEMPERATURE", "0.2")
+    monkeypatch.setenv("AI_MAX_OUTPUT_TOKENS", "700")
+    sent = _sent(model)
+    assert (sent["reasoning_effort"], sent["temperature"], sent["max_tokens"]) == ("none", 0.2, 700)
+
+
+@pytest.mark.parametrize("name", ["AI_TEMPERATURE", "AI_MAX_OUTPUT_TOKENS"])
+def test_a_setting_that_is_no_number_is_named_in_the_error(monkeypatch, name) -> None:
+    monkeypatch.setenv("AI_BASE_URL", "http://localhost:1/v1")
+    monkeypatch.setenv(name, "warm")
+    with pytest.raises(ConfigError, match=f"{name}='warm'"):
+        build_model(get_settings())
+
+
+def test_a_hosted_model_is_asked_that_way_too(monkeypatch, model) -> None:
+    monkeypatch.setenv("AI_MODEL", "openai-chat:gpt-5.5")
+    monkeypatch.setenv("OPENAI_API_KEY", "x")
+    monkeypatch.setenv("OPENAI_BASE_URL", model.url)
+    monkeypatch.setenv("AI_REASONING_EFFORT", "none")
+    monkeypatch.setenv("AI_MAX_OUTPUT_TOKENS", "700")
+    sent = _sent(model)
+    assert (sent["reasoning_effort"], sent["max_completion_tokens"]) == ("none", 700)
+
+
+def test_an_endpoint_can_be_asked_for_a_json_schema_instead_of_a_tool_call(monkeypatch, model) -> None:
+    """Not every compatible server can be forced to call a tool; most can follow a JSON schema."""
+    monkeypatch.setenv("AI_BASE_URL", model.url)
+    monkeypatch.setenv("AI_MODEL", "some-model")
+    assert _sent(model)["tool_choice"] == "required"
+    monkeypatch.setenv("AI_OUTPUT_MODE", "json_schema")
+    sent = _sent(model)
+    assert sent["response_format"]["type"] == "json_schema" and "tools" not in sent
+
+
+@pytest.mark.parametrize("env", [{"AI_BASE_URL": "http://localhost:1/v1", "AI_OUTPUT_MODE": "json"},
+                                 {"AI_API_KEY": "x", "AI_OUTPUT_MODE": "json_schema"}])
+def test_an_output_mode_without_effect_is_an_error(monkeypatch, env) -> None:
+    """A typo, or a hosted provider, whose best way pydantic-ai already knows. Better said than ignored."""
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(ConfigError, match="AI_OUTPUT_MODE"):
+        build_model(get_settings())
+
+
+@pytest.fixture
+def tuned(monkeypatch, model) -> None:
+    for name, value in {"AI_BASE_URL": model.url, "AI_MODEL": "some-model", "AI_REASONING_EFFORT": "none",
+                        "AI_TEMPERATURE": "0.2", "AI_MAX_OUTPUT_TOKENS": "700"}.items():
+        monkeypatch.setenv(name, value)
+
+
+def test_a_role_with_its_own_model_starts_from_that_models_defaults(monkeypatch, model, tuned) -> None:
+    """`none` may not even be a valid effort for the judge, and a judge that thinks needs the room."""
+    monkeypatch.setenv("AI_MODEL_JUDGE", "another-model")
+    sent = _sent(model, get_settings().for_judge())
+    assert sent["model"] == "another-model"
+    assert not {"reasoning_effort", "temperature", "max_tokens"} & sent.keys()
+
+
+@pytest.mark.parametrize("role", ["for_interviewer", "for_librarian", "for_digest"])
+def test_the_length_limit_for_answers_does_not_cut_off_a_draft(model, tuned, role) -> None:
+    """The limit keeps a visitor's answer short and its price known. A drafted note needs more room."""
+    sent = _sent(model, getattr(get_settings(), role)())
+    assert (sent["model"], sent["reasoning_effort"]) == ("some-model", "none")
+    assert "max_tokens" not in sent

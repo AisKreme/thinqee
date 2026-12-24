@@ -17,20 +17,13 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from model_server import ANSWER, ModelServer
+from model_server import ANSWER
 from thinqee import voice
 from thinqee.api.app import create_app
 from thinqee.config import get_settings
 from thinqee.kb.loader import load_kb
 
 FIXTURE = Path(__file__).resolve().parents[1] / "examples" / "qee"
-
-
-@pytest.fixture
-def model():
-    server = ModelServer()
-    yield server
-    server.close()
 
 
 @pytest.fixture
