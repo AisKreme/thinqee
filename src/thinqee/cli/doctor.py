@@ -91,6 +91,7 @@ def run_doctor(kb_path: str | Path | None = None) -> int:
                ("/".join(langs) + site) if langs else "none — the widget shows a plain input box")
         r.line(_OK if kb.voice else _WARN, "voice",
                "voice.yaml present" if kb.voice else "none — refusals use neutral engine copy")
+        _check_examples(r, settings)
 
     _check_face(r, settings)
 
@@ -180,6 +181,16 @@ def _check_lint(r: _Report, kb) -> None:
         warnings = ladder_watch(kb)
         r.line(_WARN if warnings else _OK, "copyright lint",
                warnings[0] if warnings else "clean · retrieval still fits in the context")
+
+
+def _check_examples(r: _Report, settings) -> None:
+    """The example notes from `init` are signed, so they answer as if the owner had written them."""
+    from thinqee.kb.loader import unfinished_files
+
+    files = unfinished_files(settings.kb_path)
+    if files:
+        r.line(_WARN, "examples", f"still the text from 'thinqee init' in {', '.join(files)} "
+               "(search for DELETE)")
 
 
 def _check_face(r: _Report, settings) -> None:

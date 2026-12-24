@@ -79,7 +79,12 @@ never the question. Evals and the command line keep their patience.
 An answer needs a signed source, and code checks that since 0.9. When the model abstained, its own sentence
 went out unchecked, and with it whatever it had made up or been talked into repeating. Now the visitor
 reads a sentence the owner wrote: the line from `guardrails.md` if the model repeated one word for word,
-otherwise `decline_line` or `no_coverage_line`. `thinqee init` asks for both.
+otherwise `decline_line` or `no_coverage_line`.
+
+`thinqee init` asks the owner for these lines and for the suggested questions. What is still a question
+there ("DELETE ME — how do you …") counts as not set, so no visitor reads it. They get a neutral sentence,
+in German for a German question. `thinqee doctor` names every file that still holds text from `init`,
+because the example notes are signed and answer as if the owner had written them.
 
 ### A corrected note is never answered from the old cache
 

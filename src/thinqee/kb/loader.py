@@ -8,9 +8,11 @@ content, missing/invalid frontmatter, or an unknown note type — with a clear m
 from __future__ import annotations
 
 import hashlib
+import re
 import subprocess
 from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 import yaml
 from pydantic import BaseModel, ValidationError
@@ -38,6 +40,29 @@ VOICE_FILE = "voice.yaml"
 LANGUAGES_FILE = "languages.yaml"
 
 _FRONTMATTER_FENCE = "---"
+
+
+# `thinqee init` marks with this what only the owner can fill in.
+UNFINISHED = re.compile(r"DELETE[ -]ME")
+
+
+def unfinished_files(root: Path) -> list[str]:
+    """The files in a knowledge base that still hold something `thinqee init` wrote as an example."""
+    found = [f for f in root.rglob("*") if f.suffix in (".md", ".yaml")
+             and UNFINISHED.search(f.read_text(encoding="utf-8"))]
+    return sorted(str(f.relative_to(root)) for f in found)
+
+
+def _filled_in(value: Any) -> Any:
+    """``value`` without the entries the owner has not filled in yet, as if they were not there."""
+    def unfinished(entry: Any) -> bool:
+        return isinstance(entry, str) and bool(UNFINISHED.search(entry))
+
+    if isinstance(value, dict):
+        return {key: _filled_in(entry) for key, entry in value.items() if not unfinished(entry)}
+    if isinstance(value, list):
+        return [_filled_in(entry) for entry in value if not unfinished(entry)]
+    return value
 
 
 def _yaml_mapping(path: Path, label: str, errors: list[str]) -> dict:
@@ -201,10 +226,12 @@ def load_kb(
 
     guardrails_file = root / "guardrails.md"
     guardrails = guardrails_file.read_text(encoding="utf-8").strip() if guardrails_file.is_file() else ""
+    # The model repeats the decline lines in here word for word, so it must not see an unfinished one.
+    guardrails = "\n".join(ln for ln in guardrails.splitlines() if not UNFINISHED.search(ln))
 
     logistics = _yaml_mapping(root / LOGISTICS_FILE, LOGISTICS_FILE, errors)
-    chips = _yaml_mapping(root / CHIPS_FILE, CHIPS_FILE, errors)
-    voice = _yaml_mapping(root / VOICE_FILE, VOICE_FILE, errors)
+    chips = _filled_in(_yaml_mapping(root / CHIPS_FILE, CHIPS_FILE, errors))
+    voice = _filled_in(_yaml_mapping(root / VOICE_FILE, VOICE_FILE, errors))
     languages = _yaml_mapping(root / LANGUAGES_FILE, LANGUAGES_FILE, errors)
     # A persona's language regexes are compiled here so a malformed pattern is a loud build/boot
     # failure, never a runtime 500 on the first hostile request (thinqee/lang.py).

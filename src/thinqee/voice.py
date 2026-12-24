@@ -62,6 +62,23 @@ NEUTRAL: dict[str, str] = {
     ),
 }
 
+# The same lines for a German question. A further language comes from the persona's ``voice.yaml``.
+NEUTRAL_DE: dict[str, str] = {
+    "decline_line": "Diese Frage lässt sich aus den geprüften Notizen nicht beantworten.",
+    "no_coverage_line": "Dazu steht nichts in den geprüften Notizen.",
+    "decline_third_party": "Dabei geht es um andere Menschen. Dazu steht nichts in den geprüften Notizen.",
+    "decline_private": "Das ist privat und steht nicht in den geprüften Notizen.",
+    "rate_limited": "Zu viele Anfragen. Bitte warte kurz und frag dann noch einmal.",
+    "budget_exhausted": "Das Tagesbudget ist aufgebraucht. Im Moment gibt es nur Antworten, die schon "
+                        "gespeichert sind.",
+    "unavailable": "Antworten sind gerade nicht möglich. Bitte versuch es später noch einmal.",
+    "followup_subject": "Deine Frage ist jetzt beantwortet",
+    "followup_body": (
+        "Deine Frage: {question}\n\nDas steht jetzt dazu in den Notizen:\n{answer_gist}\n\n"
+        "Ganze Antwort: {terminal_url}\n"
+    ),
+}
+
 _ENV_VAR: dict[str, str] = {
     "decline_line": "THINQEE_DECLINE_LINE",
     "no_coverage_line": "THINQEE_NO_COVERAGE_MSG",
@@ -145,7 +162,8 @@ def ui_strings(kb: "KnowledgeBase | None", lang: str) -> dict[str, str]:
 
 
 def line(key: str, kb: "KnowledgeBase | None" = None, lang: str | None = None) -> str:
-    """Resolve one user-facing line: env override → the persona's voice.yaml → neutral default.
+    """Resolve one user-facing line: env override → the persona's voice.yaml → neutral default (English,
+    or German for ``de``).
 
     A ``voice.yaml`` value may be a plain string (the documented default — a fork needs no migration)
     or a per-language mapping ``{en: …, de: …}`` (Q9.1, opt-in). When it is a mapping, ``lang`` picks
@@ -163,4 +181,4 @@ def line(key: str, kb: "KnowledgeBase | None" = None, lang: str | None = None) -
                 return str(picked)
         elif from_kb:
             return str(from_kb)
-    return NEUTRAL[key]
+    return (NEUTRAL_DE if lang == "de" else NEUTRAL)[key]

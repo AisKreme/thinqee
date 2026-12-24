@@ -363,6 +363,22 @@ def test_doctor_healthy_kb_is_green_exit_0() -> None:
     assert "knowledge base" in r.output and "✓ ready" in r.output
 
 
+def test_doctor_names_the_files_that_still_wait_for_the_owner(tmp_path) -> None:
+    """A new workspace is ready to start, and its example notes answer as if the owner had written them."""
+    runner.invoke(app, ["init", str(tmp_path / "bruno"), "--name", "Bruno"])
+    knowledge = tmp_path / "bruno" / "knowledge"
+    r = runner.invoke(app, ["doctor", "--kb", str(knowledge)], env=READY)
+    assert r.exit_code == 0, r.output
+    for name in ("voice.yaml", "guardrails.md", "chips.yaml", "persona.md", "methods/example-method.md"):
+        assert name in r.output, r.output
+
+    for file in knowledge.rglob("*.*"):
+        text = file.read_text(encoding="utf-8")
+        file.write_text(text.replace("DELETE-ME", "mine").replace("DELETE ME", "Mine"), encoding="utf-8")
+    r = runner.invoke(app, ["doctor", "--kb", str(knowledge)], env=READY)
+    assert r.exit_code == 0 and "voice.yaml present" in r.output and "guardrails.md" not in r.output, r.output
+
+
 # --- Q18: thinqee mcp --owner ------------------------------------------------------------------
 
 def test_mcp_owner_remote_without_token_fails_fast(monkeypatch) -> None:

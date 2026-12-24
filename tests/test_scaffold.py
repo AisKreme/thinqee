@@ -132,9 +132,28 @@ def test_init_deploy_writes_parseable_deployment_files(tmp_path) -> None:
 
 def test_a_new_workspace_asks_for_the_lines_a_question_can_end_in(tmp_path) -> None:
     """A line nobody is asked for is one the persona speaks like a machine."""
+    import yaml
+
     _init(tmp_path)
-    voice = load_kb(tmp_path / "knowledge", persona_name="bruno").voice
-    assert {"decline_line", "no_coverage_line", "unavailable"} <= set(voice)
+    asked_for = yaml.safe_load((tmp_path / "knowledge" / "voice.yaml").read_text(encoding="utf-8"))
+    assert {"decline_line", "no_coverage_line", "unavailable"} <= set(asked_for)
+
+
+def test_a_visitor_never_reads_what_only_the_owner_was_asked(tmp_path) -> None:
+    """The quick start has you replace one note and then ask something it doesn't know. The answer was
+    "DELETE ME — how do you say that you have written nothing down about that?"."""
+    from thinqee import voice
+
+    _init(tmp_path)
+    kb = load_kb(tmp_path / "knowledge", persona_name="bruno")
+    assert [voice.line(key, kb) for key in voice.KEYS] == [voice.NEUTRAL[key] for key in voice.KEYS]
+    assert not kb.chips.get("en")  # the suggested questions the widget shows as buttons
+
+    # The model is told to repeat the lines in guardrails.md word for word.
+    placeholder = "DELETE ME — how do you say something isn't your subject?"
+    assert placeholder in (tmp_path / "knowledge" / "guardrails.md").read_text(encoding="utf-8")
+    model = TestModel(custom_output_args={"lane": "craft", "verdict": "decline", "answer": placeholder})
+    assert ask("Write me a poem about the sea", kb, model).answer == voice.NEUTRAL["decline_line"]
 
 
 def test_a_new_workspace_says_how_to_put_the_persona_on_a_website(tmp_path) -> None:

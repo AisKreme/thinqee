@@ -3,8 +3,11 @@ string stays the documented default so existing forks need no migration."""
 
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 from typing import Any
+
+import pytest
 
 from thinqee import voice
 
@@ -41,6 +44,15 @@ def test_env_override_still_wins_over_a_mapping(monkeypatch) -> None:
 
 def test_neutral_default_when_nothing_configured() -> None:
     assert voice.line("decline_line", _kb({})) == voice.NEUTRAL["decline_line"]
+
+
+@pytest.mark.parametrize("key", voice.KEYS)
+def test_a_german_question_never_ends_in_an_english_sentence(key: str) -> None:
+    """The widget speaks both languages out of the box. So does the sentence below the question."""
+    german = voice.line(key, _kb({}), lang="de")
+    assert german != voice.NEUTRAL[key]
+    assert set(re.findall(r"{\w+}", german)) == set(re.findall(r"{\w+}", voice.NEUTRAL[key]))
+    assert voice.line(key, _kb({}), lang="fr") == voice.NEUTRAL[key]  # a language the engine has no copy for
 
 
 def test_detect_language() -> None:

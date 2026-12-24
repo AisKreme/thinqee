@@ -115,9 +115,10 @@ remote: null
 _VOICE = """\
 # Voice — the short lines your deployment speaks AS you, without ever asking the model.
 #
-# The engine ships only neutral service copy ("Too many requests. Please wait a moment."), so
-# anything you leave out here sounds like a machine instead of like you. A visitor cannot tell which
-# sentences came from a model and which from a config file — and they shouldn't have to.
+# The engine ships only neutral service copy in English and German ("Too many requests. Please wait
+# a moment."), so anything you leave out here, or leave as DELETE ME, sounds like a machine instead of
+# like you. A visitor cannot tell which sentences came from a model and which from a config file — and
+# they shouldn't have to.
 #
 # Two of them are what a visitor reads whenever there is no answer. `no_coverage_line` is for a question
 # your notes don't cover. `decline_line` is for everything declined: greetings, off-topic questions,
