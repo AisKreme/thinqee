@@ -34,11 +34,11 @@ def _format(result) -> str:
 
 
 def register_persona_tools(mcp, answer_fn: AnswerFn) -> None:
-    """Register the two public persona tools (``ask``/``perspective``) on a FastMCP server. Shared so
+    """Register the two public persona tools (``ask``/``perspective``) on an MCP server. Shared so
     the owner-MCP proxy (Q18) mounts the same read-only persona tools without a second definition."""
     from mcp.types import ToolAnnotations
 
-    read_only = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False)
+    read_only = ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False)
 
     # The pipeline is synchronous (pydantic-ai run_sync); MCP handlers run inside an event loop,
     # so we offload to a worker thread — exactly as the HTTP API does with run_in_threadpool.
@@ -58,10 +58,10 @@ def register_persona_tools(mcp, answer_fn: AnswerFn) -> None:
 
 
 def build_mcp_server(answer_fn: AnswerFn, *, persona_name: str = "the persona"):
-    """Build a FastMCP server exposing ``ask`` and ``perspective`` over the injected pipeline."""
-    from mcp.server.fastmcp import FastMCP
+    """Build an MCP server exposing ``ask`` and ``perspective`` over the injected pipeline."""
+    from mcp.server.mcpserver import MCPServer
 
-    mcp = FastMCP(
+    mcp = MCPServer(
         f"thinqee · {persona_name}",
         instructions=(
             f"Consult {persona_name}'s thinqee persona. Answers are grounded in their signed notes "

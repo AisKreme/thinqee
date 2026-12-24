@@ -32,9 +32,7 @@ def _stub_answer(question: str, mode: str = "qa", page: str | None = None) -> As
 
 
 def _call(mcp, name: str, args: dict) -> str:
-    res = asyncio.run(mcp.call_tool(name, args))
-    content = res[0] if isinstance(res, tuple) else res
-    return content[0].text
+    return asyncio.run(mcp.call_tool(name, args)).content[0].text
 
 
 def _fingerprint(root: Path) -> dict:

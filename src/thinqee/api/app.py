@@ -156,10 +156,19 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     if os.environ.get("THINQEE_MCP") == "1":
         from contextlib import asynccontextmanager
 
+        from mcp.server.transport_security import TransportSecuritySettings
+
         from thinqee.mcp.server import build_mcp_server
 
         mcp_server = build_mcp_server(ask_fn, persona_name=settings.persona_name)
-        mcp_http = mcp_server.streamable_http_app()
+        # Stateless: both tools are single questions, so there is no session worth keeping in memory
+        # for an anonymous caller. The Origin check is what the MCP spec asks for (a web page must not
+        # drive this endpoint through a visitor's browser); the Host check is off because the server
+        # cannot know the public name a reverse proxy gives it.
+        mcp_http = mcp_server.streamable_http_app(
+            stateless_http=True,
+            transport_security=TransportSecuritySettings(validate_host=False, allowed_origins=origins),
+        )
 
         @asynccontextmanager
         async def _mcp_lifespan(_app):  # noqa: ANN001 — FastAPI lifespan signature
@@ -456,7 +465,8 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         app.include_router(owner_router)
 
     if mcp_http is not None:
-        app.mount("/mcp", mcp_http)  # remote MCP transport (streamable HTTP)
+        # Its one route already is `/mcp`. Mounting the app there as well would serve `/mcp/mcp`.
+        app.router.routes.extend(mcp_http.routes)
 
     return app
 

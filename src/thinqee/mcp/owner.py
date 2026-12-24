@@ -170,14 +170,14 @@ class LocalOwnerBackend:
 
 
 def build_owner_mcp_server(backend: OwnerBackend, answer_fn, *, persona_name: str = "the persona"):
-    """A FastMCP server: the two public persona tools (reused) + six owner tools over ``backend``."""
+    """An MCP server: the two public persona tools (reused) + six owner tools over ``backend``."""
     from anyio.to_thread import run_sync as run_in_thread
-    from mcp.server.fastmcp import FastMCP
+    from mcp.server.mcpserver import MCPServer
     from mcp.types import ToolAnnotations
 
     from thinqee.mcp.server import register_persona_tools
 
-    mcp = FastMCP(
+    mcp = MCPServer(
         f"thinqee owner · {persona_name}",
         instructions=(
             "The owner-side learning loop for a persona you maintain. Read the review queue, pull the "
@@ -188,9 +188,9 @@ def build_owner_mcp_server(backend: OwnerBackend, answer_fn, *, persona_name: st
     )
     register_persona_tools(mcp, answer_fn)  # ask / perspective stay mounted (read-only)
 
-    read = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
-    mutate = ToolAnnotations(readOnlyHint=False, idempotentHint=False, destructiveHint=False,
-                             openWorldHint=False)
+    read = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+    mutate = ToolAnnotations(read_only_hint=False, idempotent_hint=False, destructive_hint=False,
+                             open_world_hint=False)
 
     @mcp.tool(description="List the deployed persona's review queue — the gaps (declined / no-coverage) "
               "and answers visitors rated unhelpful. status='pending' (default) or 'all'. Read-only.",
