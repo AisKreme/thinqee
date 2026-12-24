@@ -5,7 +5,8 @@
 Please report suspected vulnerabilities privately — open a
 [GitHub security advisory](https://github.com/AisKreme/thinqee/security/advisories/new) rather than a
 public issue. Include a minimal reproduction and the affected version. You'll get an acknowledgement
-within a few days.
+within a few days. A fix comes with a new release. Older versions get none, so keep yours up to date;
+`CHANGELOG.md` says under "Before you upgrade" what to watch out for.
 
 ## Threat model — how thinqee treats prompt injection
 
