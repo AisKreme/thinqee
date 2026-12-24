@@ -3,14 +3,6 @@
    leaks in or out. The face block is injected between the markers below by `thinqee face build-widget`. */
 (function () {
   const { protocol, mountFace } = QeeCore;
-  // Mermaid theme follows the widget's own --qee-bg (light bg → light theme, dark → dark). No request.
-  const mermaidTheme = (node) => {
-    try {
-      const c = getComputedStyle(node).backgroundColor.match(/\d+/g);
-      if (c) { const [r, g, b] = c.map(Number); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.5 ? "default" : "dark"; }
-    } catch (e) { /* fall through to dark */ }
-    return "dark";
-  };
 
   const CSS = `
 :host {
@@ -67,7 +59,8 @@ input[type=text]:focus-visible { outline: none; }
 :focus-visible { outline: 2px solid var(--qee-accent); outline-offset: 2px; }
 /* the answer is an output block on an accent rail; the verdict is a mono [tag] */
 .card { background: var(--qee-msg-bg); color: var(--qee-msg-fg); border: 1px solid var(--qee-border);
-  border-left: 2px solid var(--qee-accent); border-radius: 6px; padding: var(--qee-space-2) 16px; }
+  border-left: 2px solid var(--qee-accent); border-radius: 6px; padding: var(--qee-space-2) 16px;
+  overflow-wrap: anywhere; }  /* a long address or compound would be cut off at the edge */
 .badge { font-family: var(--qee-font-mono); font-size: 11px; letter-spacing: .3px; color: var(--qee-dim); }
 /* the cache tag (Q24): a cached answer says so — same instant answer, now with a reason + a wink */
 .cache { font-family: var(--qee-font-mono); font-size: 11px; color: var(--qee-dim); margin-left: 8px; }
@@ -228,7 +221,6 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 6px; over
       out.innerHTML = this._card(data);
       this.face.reactToVerdict(data);
       this._wireFeedback(out, question);
-      this._mermaid(out);
     }
 
     // One feedback bit per answered card (Q16). Stroke glyphs only, no free-text; one vote then dead.
@@ -275,6 +267,8 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 6px; over
         <div class="meta">${meta}${mailto}</div>${fb}</div>`;
     }
 
+    // A diagram in an answer shows as its source. Drawing it would take another project's code in the
+    // page of whoever embeds the widget.
     _body(text) {
       const parts = String(text).split(/```mermaid\n?/);
       if (parts.length === 1) return esc(text);
@@ -284,16 +278,6 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 6px; over
         html += `<pre class="mermaid">${esc(code)}</pre>` + esc(rest.join("```"));
       }
       return html;
-    }
-
-    async _mermaid(scope) {
-      const nodes = scope.querySelectorAll("pre.mermaid");
-      if (!nodes.length) return;
-      try {
-        const m = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
-        m.default.initialize({ startOnLoad: false, theme: mermaidTheme(nodes[0]) });
-        await m.default.run({ nodes });
-      } catch { /* leave the code block as text */ }
     }
   }
 

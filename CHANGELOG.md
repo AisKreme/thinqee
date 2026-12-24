@@ -45,6 +45,10 @@ server its script came from, the guide covers other addresses and a strict Conte
 studio exports the full address of the script. An entry in `THINQEE_ALLOWED_ORIGINS` may end in a slash.
 `thinqee init` explains the embedding in the README of the new workspace.
 
+The widget contacts the server its script came from and nobody else. An answer with a Mermaid diagram used
+to make it load a library from a CDN into the page it stands on, 27 files, only to draw an empty box. The
+diagram now shows as its source. A long word or address in an answer wraps instead of being cut off.
+
 ### Several visitors at once
 
 Eight questions at a time were enough to lose some: 6 to 11 out of 32 failed or never came back. A

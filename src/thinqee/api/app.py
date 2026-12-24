@@ -359,7 +359,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     frame_ancestors = " ".join(origins) if origins else "'self'"
     _csp = (
         "default-src 'self'; "
-        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+        "script-src 'self' 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; "
         "frame-src 'self'; "  # the studio previews the widget in a same-origin srcdoc iframe
         f"frame-ancestors {frame_ancestors}"

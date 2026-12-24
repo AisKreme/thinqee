@@ -72,6 +72,13 @@ def _build_app(monkeypatch, tmp_path, ask_fn, **env):
     return create_app(settings, kb=kb, ask_fn=ask_fn)
 
 
+def test_the_pages_run_no_code_from_elsewhere(monkeypatch, tmp_path, answer) -> None:
+    client = _client(monkeypatch, tmp_path, CountingAsk(answer))
+    for path in ("/", "/studio"):
+        policy = client.get(path).headers["content-security-policy"]
+        assert "://" not in policy, f"{path}: {policy}"
+
+
 def _client(monkeypatch, tmp_path, ask_fn, **env) -> TestClient:
     return TestClient(_build_app(monkeypatch, tmp_path, ask_fn, **env))
 

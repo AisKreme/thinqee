@@ -3,8 +3,8 @@
 `thinqee serve` publishes the widget as **two custom elements** — `<qee-terminal>` (a full-panel Q&A
 surface) and `<qee-chat>` (a floating corner chat) — plus a single script bundle (`/widget.js`) that
 registers both. The bundle is self-contained — the Qee face (SVG + CSS) is baked inline from
-`faces.json`, so embedding adds **no** extra network requests beyond the one bundle. Everything renders
-in a **Shadow DOM**, so the widget's styles never leak into your page and yours never leak in — you theme
+`faces.json` — and the widget contacts the server its script came from and **nobody else**. Everything
+renders in a **Shadow DOM**, so the widget's styles never leak into your page and yours never leak in — you theme
 it only through the documented CSS custom properties below. Both skins hit the same `/api/ask`, the same
 cache and the same guardrails, so they give the **identical** cited answer to the same question.
 
@@ -14,8 +14,8 @@ decision, not a gap: the bundle you serve is the bundle you deployed, versioned 
 
 **Browser support, honestly:** the widget sticks to baseline standards — custom elements, Shadow DOM,
 CSS custom properties — available in all evergreen browsers (Chrome/Edge, Firefox, Safari ≈ 2021+),
-and feature-detects newer APIs (`visualViewport`) so their absence degrades gracefully. Every release is
-tried by hand in Chromium, Firefox and WebKit; no support for IE or legacy Edge.
+and feature-detects newer APIs (`visualViewport`) so their absence degrades gracefully. It was last tried
+in Chromium, Firefox and WebKit with 0.10.0rc1; no support for IE or legacy Edge.
 
 ## Put it on your page
 
@@ -221,6 +221,8 @@ dictation (the mic on the on-screen keyboard) — it is free, private, and works
   chat's open/close morph to a short fade (no scale travel); states still change.
 - **Mobile:** the corner chat opens as a full-width bottom-sheet — safe-area aware, height bound to the
   visible viewport so the on-screen keyboard never hides the input, with the page behind it scroll-locked.
+- **Diagrams:** a Mermaid block in an answer shows as its source. The widget doesn't draw it, because that
+  would take another project's code in your page.
 - **Native / WebView apps:** embed the widget in a WebView, or build a native client against the same
   `POST /api/ask` contract — see [`native-clients.md`](native-clients.md).
 - **Draggable launcher:** with `draggable="true"`, the launcher's position is stored locally

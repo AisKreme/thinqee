@@ -4,15 +4,6 @@
    between the markers below by `thinqee face build-widget` and reused twice (launcher + panel header). */
 (function () {
   const { protocol, mountFace } = QeeCore;
-  // Mermaid theme follows the widget's own --qee-bg: a light background gets the light theme (readable
-  // in the warm skin), a dark one keeps "dark". Luminance threshold on the resolved token — no request.
-  const mermaidTheme = (node) => {
-    try {
-      const c = getComputedStyle(node).backgroundColor.match(/\d+/g);
-      if (c) { const [r, g, b] = c.map(Number); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.5 ? "default" : "dark"; }
-    } catch (e) { /* fall through to dark */ }
-    return "dark";
-  };
   const PANEL_OFF = "translateY(12px) scale(.96)";   // the open/close morph's away-state (rise + slight scale)
 
   const CSS = `
@@ -139,6 +130,7 @@
   border: 3px solid transparent; background-clip: padding-box; }
 .msgs::-webkit-scrollbar-thumb:hover { background: var(--qee-dim); }
 .msgs::-webkit-scrollbar-track { background: transparent; }
+.q, .card { overflow-wrap: anywhere; }  /* a long address or compound would be cut off at the edge */
 .q { align-self: flex-end; background: var(--qee-surface); color: var(--qee-fg);
   border-radius: var(--qee-radius); padding: 8px 12px; font-size: 14px; max-width: 85%; }
 .card { background: var(--qee-msg-bg); color: var(--qee-msg-fg); border: 1px solid var(--qee-border);
@@ -610,7 +602,6 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
         if (this._history.length > 3) this._history.shift();
       }
       msgs.scrollTop = msgs.scrollHeight;
-      this._mermaid(card);
     }
 
     // One feedback bit per answered card (Q16). Stroke glyphs only, no free-text; one vote then dead.
@@ -668,6 +659,8 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
       return `${this._t.srcs}: ${inner}<br>`;
     }
 
+    // A diagram in an answer shows as its source. Drawing it would take another project's code in the
+    // page of whoever embeds the widget.
     _body(text) {
       const parts = String(text).split(/```mermaid\n?/);
       if (parts.length === 1) return esc(text);
@@ -677,16 +670,6 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
         html += `<pre class="mermaid">${esc(code)}</pre>` + esc(rest.join("```"));
       }
       return html;
-    }
-
-    async _mermaid(scope) {
-      const nodes = scope.querySelectorAll("pre.mermaid");
-      if (!nodes.length) return;
-      try {
-        const m = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
-        m.default.initialize({ startOnLoad: false, theme: mermaidTheme(nodes[0]) });
-        await m.default.run({ nodes });
-      } catch { /* leave the code block as text */ }
     }
   }
 

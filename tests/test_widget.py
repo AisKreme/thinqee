@@ -104,13 +104,11 @@ def test_chat_skin_uncompressed_budget() -> None:
     assert size <= 32 * 1024, f"chat skin uncompressed budget exceeded: {size} B"
 
 
-def test_no_external_requests_beyond_optin_mermaid() -> None:
-    """Q4.6: embedding adds zero network requests beyond the one bundle. The only external URL any skin
-    may name is the opt-in Mermaid CDN (lazy-imported only when an answer contains a mermaid block)."""
-    mermaid = "https://cdn.jsdelivr.net/npm/mermaid"
+def test_the_widget_names_no_other_server() -> None:
+    """Whoever embeds the bundle trusts the server it came from and nobody else. A diagram in an answer
+    used to make it load a library from a CDN into that page."""
     for name, src in (("core", CORE), ("terminal", TERMINAL), ("chat", CHAT)):
-        for url in re.findall(r"https?://[^\s\"'`)]+", src):
-            assert url.startswith(mermaid), f"{name}: unexpected external URL {url!r}"
+        assert not re.findall(r"https?://[^\s\"'`)]+|\bimport\(", src), name
 
 
 def test_the_widget_asks_the_server_it_was_loaded_from() -> None:

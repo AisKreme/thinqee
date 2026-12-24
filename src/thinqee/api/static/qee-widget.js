@@ -114,13 +114,6 @@ const QeeCore = (function () {
 })();
 (function () {
   const { protocol, mountFace } = QeeCore;
-  const mermaidTheme = (node) => {
-    try {
-      const c = getComputedStyle(node).backgroundColor.match(/\d+/g);
-      if (c) { const [r, g, b] = c.map(Number); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.5 ? "default" : "dark"; }
-    } catch (e) {  }
-    return "dark";
-  };
   const CSS = `
 :host {
   --qee-accent: #e8873c; --qee-fg: #d7e0ea; --qee-dim: #7d8b9c;
@@ -170,7 +163,8 @@ input[type=text]:focus-visible { outline: none; }
 .send:hover { border-color: var(--qee-accent); }
 :focus-visible { outline: 2px solid var(--qee-accent); outline-offset: 2px; }
 .card { background: var(--qee-msg-bg); color: var(--qee-msg-fg); border: 1px solid var(--qee-border);
-  border-left: 2px solid var(--qee-accent); border-radius: 6px; padding: var(--qee-space-2) 16px; }
+  border-left: 2px solid var(--qee-accent); border-radius: 6px; padding: var(--qee-space-2) 16px;
+  overflow-wrap: anywhere; }  
 .badge { font-family: var(--qee-font-mono); font-size: 11px; letter-spacing: .3px; color: var(--qee-dim); }
 .cache { font-family: var(--qee-font-mono); font-size: 11px; color: var(--qee-dim); margin-left: 8px; }
 .answer { margin: 8px 0 0; white-space: pre-wrap; line-height: 1.5; font-size: 15px; }
@@ -303,7 +297,6 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 6px; over
       out.innerHTML = this._card(data);
       this.face.reactToVerdict(data);
       this._wireFeedback(out, question);
-      this._mermaid(out);
     }
     _wireFeedback(scope, question) {
       const row = scope.querySelector("[data-qee-fb]");
@@ -350,27 +343,11 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 6px; over
       }
       return html;
     }
-    async _mermaid(scope) {
-      const nodes = scope.querySelectorAll("pre.mermaid");
-      if (!nodes.length) return;
-      try {
-        const m = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
-        m.default.initialize({ startOnLoad: false, theme: mermaidTheme(nodes[0]) });
-        await m.default.run({ nodes });
-      } catch {  }
-    }
   }
   if (!customElements.get("qee-terminal")) customElements.define("qee-terminal", QeeTerminal);
 })();
 (function () {
   const { protocol, mountFace } = QeeCore;
-  const mermaidTheme = (node) => {
-    try {
-      const c = getComputedStyle(node).backgroundColor.match(/\d+/g);
-      if (c) { const [r, g, b] = c.map(Number); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.5 ? "default" : "dark"; }
-    } catch (e) {  }
-    return "dark";
-  };
   const PANEL_OFF = "translateY(12px) scale(.96)";   // the open/close morph's away-state (rise + slight scale)
   const CSS = `
 :host {
@@ -471,6 +448,7 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 6px; over
   border: 3px solid transparent; background-clip: padding-box; }
 .msgs::-webkit-scrollbar-thumb:hover { background: var(--qee-dim); }
 .msgs::-webkit-scrollbar-track { background: transparent; }
+.q, .card { overflow-wrap: anywhere; }  
 .q { align-self: flex-end; background: var(--qee-surface); color: var(--qee-fg);
   border-radius: var(--qee-radius); padding: 8px 12px; font-size: 14px; max-width: 85%; }
 .card { background: var(--qee-msg-bg); color: var(--qee-msg-fg); border: 1px solid var(--qee-border);
@@ -863,7 +841,6 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
         if (this._history.length > 3) this._history.shift();
       }
       msgs.scrollTop = msgs.scrollHeight;
-      this._mermaid(card);
     }
     _wireFeedback(scope, d) {
       const row = scope.querySelector("[data-qee-fb]");
@@ -915,15 +892,6 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
         html += `<pre class="mermaid">${esc(code)}</pre>` + esc(rest.join("```"));
       }
       return html;
-    }
-    async _mermaid(scope) {
-      const nodes = scope.querySelectorAll("pre.mermaid");
-      if (!nodes.length) return;
-      try {
-        const m = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
-        m.default.initialize({ startOnLoad: false, theme: mermaidTheme(nodes[0]) });
-        await m.default.run({ nodes });
-      } catch {  }
     }
   }
   if (!customElements.get("qee-chat")) customElements.define("qee-chat", QeeChat);
