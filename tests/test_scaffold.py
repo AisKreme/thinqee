@@ -80,6 +80,8 @@ def test_the_default_model_has_one_name_everywhere(tmp_path) -> None:
     _init(tmp_path)
     places = [REPO / "README.md", REPO / ".env.example", REPO / "docs" / "deploy.md",
               REPO / ".github" / "workflows" / "ci.yml",
+              REPO / "examples" / "qee" / "logistics.yaml",
+              REPO / "examples" / "qee" / "methods" / "model-backend.md",
               tmp_path / ".env.example", tmp_path / ".github" / "workflows" / "ci.yml"]
     assert [str(p) for p in places if DEFAULT_MODEL not in p.read_text(encoding="utf-8")] == []
     assert [str(p) for p in places if "mistral-medium" in p.read_text(encoding="utf-8")] == []
