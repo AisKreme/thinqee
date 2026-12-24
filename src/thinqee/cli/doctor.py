@@ -24,7 +24,7 @@ console = Console()
 
 _OK, _WARN, _FAIL = "[green]✓[/green]", "[yellow]⚠[/yellow]", "[red]✗[/red]"
 _EXTRAS = [("agents", "pydantic_ai"), ("api", "fastapi"), ("ingest", "pypdf"),
-           ("mcp", "mcp"), ("observability", "opentelemetry")]
+           ("mcp", "mcp"), ("observability", "opentelemetry.sdk")]
 
 
 class _Report:
@@ -35,6 +35,13 @@ class _Report:
         if status is _FAIL:
             self.fails += 1
         console.print(f"{status} [bold]{label}[/bold]" + (f"  [dim]{escape(detail)}[/dim]" if detail else ""))
+
+
+def _installed(module: str) -> bool:
+    try:
+        return importlib.util.find_spec(module) is not None
+    except ModuleNotFoundError:  # not even the package around it
+        return False
 
 
 def _ping(base_url: str) -> bool:
@@ -98,9 +105,9 @@ def run_doctor(kb_path: str | Path | None = None) -> int:
     _check_face(r, settings)
 
     for extra, module in _EXTRAS:
-        present = importlib.util.find_spec(module) is not None
+        present = _installed(module)
         r.line(_OK if present else _WARN, f"extra: {extra}",
-               "installed" if present else escape(f"absent — pip install 'thinqee[{extra}]'"))
+               "installed" if present else f"absent — pip install 'thinqee[{extra}]'")
 
     _check_data_dir(r, settings)
     _check_owner_mcp(r)

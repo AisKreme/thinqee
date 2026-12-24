@@ -666,6 +666,16 @@ def test_a_lean_install_names_the_missing_extra(tmp_path, command, missing, extr
     assert extra in run.stderr
 
 
+@pytest.mark.parametrize("hidden", ["opentelemetry", "opentelemetry.sdk"])
+def test_doctor_names_a_missing_extra_the_way_a_shell_takes_it(monkeypatch, hidden) -> None:
+    """The line is there to be copied. And `opentelemetry` alone comes with the agents, without the part
+    that sends traces."""
+    for module in ("pypdf", hidden):
+        monkeypatch.setitem(sys.modules, module, None)  # what an absent package looks like
+    said = runner.invoke(app, ["doctor", "--kb", "examples/qee"], env=READY).output
+    assert "pip install 'thinqee[ingest]'" in said and "pip install 'thinqee[observability]'" in said
+
+
 def test_doctor_names_a_model_setting_that_cannot_work() -> None:
     result = runner.invoke(app, ["doctor", "--kb", "examples/qee"], env={**READY, "AI_TEMPERATURE": "warm"})
     assert result.exit_code == 1 and "AI_TEMPERATURE='warm'" in result.output
