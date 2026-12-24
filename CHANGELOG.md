@@ -262,6 +262,9 @@ the address of the collector. Traces used to be sent to an address where nobody 
   read, and a new workspace links to the engine's guides instead of naming files it does not have.
 - `docker compose up -d api` no longer stops at a `DOMAIN` that only Caddy needs. `THINQEE_MCP=1`
   without the MCP package says so instead of restarting forever.
+- What goes to PyPI is the very file that CI has installed in an empty folder and started. Dependabot brings
+  the pinned actions and images up to date once a month.
+- `thinqee doctor` no longer calls the observability extra installed when a part of it is missing.
 
 ## [0.9.2] — 2026-07-19
 

@@ -1,0 +1,19 @@
+# Once a month, one pull request for the actions and one for the images. Both are pinned, so they never move
+# by themselves, and GitHub sends no alerts for an action that is pinned to a commit.
+# Python packages need no entry: pyproject.toml allows new versions, and CI tries them every week.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      images:
+        patterns: ["*"]
