@@ -17,6 +17,7 @@ validate the KB themselves) and ``warm`` (``serve`` warms the chip cache at star
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any
 
@@ -554,11 +555,16 @@ def serve(
         False, "--access-log/--no-access-log", envvar="THINQEE_ACCESS_LOG",
         help="Log every request (incl. the visitor IP). Off by default — no visitor IP in the logs, "
              "so no consent/retention duty for it (Q22). Error and startup logs are unaffected."),
+    unresolved_days: int = typer.Option(180, min=1, envvar="THINQEE_UNRESOLVED_DAYS",
+                                        help="Delete a question nobody has reviewed after this many days."),
+    resolved_days: int = typer.Option(90, min=1, envvar="THINQEE_RESOLVED_DAYS",
+                                      help="Delete a reviewed question after this many days."),
 ) -> None:
     """Run the public HTTP API + web terminal (needs the `api` extra).
 
     Validates the knowledge base, then pre-warms the chip cache in the background so the first
-    visitor gets an instant answer to the questions you put on your own front page.
+    visitor gets an instant answer to the questions you put on your own front page. Old questions
+    are deleted at the start and once a day.
     """  # NB: `api` in backticks, not [api] — Rich reads square brackets in a docstring as markup
     #     and would render "needs the  extra" (the same bug Q6 fixed in the install hints).
     import os
@@ -580,11 +586,38 @@ def serve(
     _lint_or_exit(kb)  # the checks that used to gate `build`; a bad KB never reaches the public
     application = create_app(settings, kb=kb)
 
+    _prune(settings.data_dir, unresolved_days, resolved_days)
+    _start_prune_thread(settings.data_dir, unresolved_days, resolved_days)
     if warm and os.environ.get("THINQEE_WARM") != "0":
         _start_warm_thread(settings, kb)
 
     console.print(f"[green]thinqee[/green] serving on [cyan]http://{host}:{port}[/cyan]")
     uvicorn.run(application, host=host, port=port, access_log=access_log)
+
+
+def _prune(data_dir: Path, unresolved_days: int, resolved_days: int) -> tuple[int, int]:
+    """Delete what is past its retention. Returns how many questions and how many cached answers."""
+    from thinqee.api.cache import Cache
+    from thinqee.api.queue import QueueLog
+
+    questions = QueueLog(data_dir / "queue.db").prune(
+        unresolved_days=unresolved_days, resolved_days=resolved_days)
+    return questions, Cache(data_dir / "cache.db").prune()
+
+
+def _start_prune_thread(data_dir: Path, unresolved_days: int, resolved_days: int) -> None:
+    """Once a day. Retention is a promise to visitors, so it cannot depend on a cron job."""
+    import threading
+
+    def run() -> None:
+        while True:
+            time.sleep(86_400)
+            try:
+                _prune(data_dir, unresolved_days, resolved_days)
+            except Exception as exc:  # noqa: BLE001 — tomorrow is another day; the server has to stay up
+                err_console.print(f"[yellow]old questions were not deleted:[/yellow] {escape(str(exc))}")
+
+    threading.Thread(target=run, daemon=True, name="thinqee-prune").start()
 
 
 def _start_warm_thread(settings, kb) -> None:
@@ -812,18 +845,13 @@ def review(
 
 @queue_app.command("prune")
 def prune(
-    unresolved_days: int = typer.Option(180, help="Delete unresolved queue items older than this."),
-    resolved_days: int = typer.Option(90, help="Delete resolved, non-promoted items older than this."),
+    unresolved_days: int = typer.Option(180, envvar="THINQEE_UNRESOLVED_DAYS",
+                                        help="Delete unresolved queue items older than this."),
+    resolved_days: int = typer.Option(90, envvar="THINQEE_RESOLVED_DAYS",
+                                      help="Delete resolved items older than this."),
 ) -> None:
-    """Enforce retention: expire old queue items and stale cache entries."""
-    from thinqee.api.cache import Cache
-    from thinqee.api.queue import QueueLog
-
-    data_dir = get_settings().data_dir
-    qn = QueueLog(data_dir / "queue.db").prune(
-        unresolved_days=unresolved_days, resolved_days=resolved_days
-    )
-    cn = Cache(data_dir / "cache.db").prune()
+    """Enforce retention now: expire old queue items and stale cache entries. `serve` does it daily."""
+    qn, cn = _prune(get_settings().data_dir, unresolved_days, resolved_days)
     console.print(f"[green]pruned[/green] {qn} queue item(s), {cn} cache entr(y/ies).")
 
 

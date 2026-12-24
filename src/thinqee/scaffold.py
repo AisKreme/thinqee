@@ -17,7 +17,8 @@ from thinqee.config import DEFAULT_MODEL
 
 _ENV_EXAMPLE = """\
 # {name} — a thinqee persona instance. Copy to .env and fill in. The engine downloads nothing;
-# it only calls the endpoint you configure here.
+# it only calls the endpoint you configure here. These are the common settings, all of them are explained in
+# https://github.com/AisKreme/thinqee/blob/main/docs/configuration.md
 PERSONA_NAME={name}
 THINQEE_KB_PATH=./knowledge
 

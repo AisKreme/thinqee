@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Per-IP token bucket rate limiting (in-memory) — the free-tier spike armor's first layer.
+"""Token bucket rate limiting per caller (in-memory) — the free-tier spike armor's first layer.
 
 In-memory is intentional: a single-worker deployment (the boring EU VPS in ADR-005) needs nothing
 more, and no IP is ever persisted (privacy, §11 — buckets live only in RAM and evaporate).
@@ -14,7 +14,7 @@ _SWEEP_EVERY = 60.0  # seconds
 
 
 class RateLimiter:
-    def __init__(self, *, rate_per_min: int = 10, burst: int = 5) -> None:
+    def __init__(self, *, rate_per_min: float = 10, burst: int = 5) -> None:
         self.capacity = rate_per_min + burst
         self.refill_per_sec = rate_per_min / 60.0
         self._buckets: dict[str, tuple[float, float]] = {}  # ip -> (tokens, last_refill)

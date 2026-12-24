@@ -27,6 +27,7 @@ would break body/param detection.
 import json as _json
 import logging
 import os
+from datetime import date
 from typing import Any, Callable
 
 from thinqee import voice
@@ -150,6 +151,9 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         rate_per_min=env_number("THINQEE_RATE_PER_MIN", "10"),
         burst=env_number("THINQEE_RATE_BURST", "5"),
     )
+    # The same per day, for questions that reach the model: an allowance that refills around the clock.
+    per_day = env_number("THINQEE_RATE_PER_DAY", "100")
+    day_limiter = RateLimiter(rate_per_min=per_day / 1440, burst=per_day)
     # Feedback (Q16) has its own tighter, separate bucket: a click is cheaper than a question, and it
     # must not eat the ask allowance. Dedupe on the answer key already caps the queue damage per answer.
     feedback_limiter = RateLimiter(rate_per_min=5, burst=5)
@@ -270,6 +274,21 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
                          getattr(exc, "status_code", ""))
             return _notice(req, "unavailable", "unavailable")
 
+    spent_on: date | None = None
+
+    def may_ask_model(asker: str) -> bool:
+        """One question's share of the day. The visitor's own comes first, so nobody can use up everybody's."""
+        nonlocal spent_on
+        if per_day and not day_limiter.allow(asker):
+            return False
+        if cache.budget_take(daily_budget):
+            return True
+        if spent_on != date.today():
+            spent_on = date.today()
+            _log.warning("All %s questions of today are used up (THINQEE_DAILY_BUDGET). Visitors get cached "
+                         "answers until tomorrow.", daily_budget)
+        return False
+
     async def _guarded(req: AskRequest, asker: str) -> AskResponse:
         if not limiter.allow(asker):
             return _notice(req, "rate_limited", "rate_limited")
@@ -279,9 +298,9 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         # threadpool hop, no model). With `context` the condense call is a deliberate, opt-in extra cost
         # (ADR-028). The resolver screens the raw follow-up first, so an injection never reaches the rewriter.
         resolved, rewritten = req.question, False
-        paid = False  # a question takes its share of the daily budget once, before its first model call
+        paid = False  # a question takes its share of the day once, before its first model call
         if req.history or req.context:
-            paid = cache.budget_take(daily_budget)
+            paid = may_ask_model(asker)
             if not paid:
                 return _notice(req, "budget", "budget_exhausted")
             resolved, rewritten = await run_in_threadpool(
@@ -306,7 +325,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         key_page = key(resolved, mode=req.mode, page=req.page, context=req.context)
 
         async def compute() -> AskResponse:
-            if not paid and not cache.budget_take(daily_budget):
+            if not paid and not may_ask_model(asker):
                 return _notice(req, "budget", "budget_exhausted")
             result = await run_in_threadpool(app.state.ask_fn, resolved, req.mode, req.page)
             payload = _result_to_payload(result, kb=kb, base_url=base_url)

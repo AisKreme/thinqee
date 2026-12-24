@@ -162,6 +162,49 @@ def test_budget_exhaustion_serves_message_no_model_call(monkeypatch, tmp_path, a
     assert body["verdict"] == "budget" and stub.calls == 0
 
 
+def test_one_visitor_cannot_use_up_the_day_for_everybody(monkeypatch, tmp_path, answer) -> None:
+    """At ten questions a minute, a single address had the default budget of 500 in 49 minutes."""
+    monkeypatch.setattr("thinqee.backend.build_model", lambda settings: object())
+    monkeypatch.setattr("thinqee.agents.condense.condense", lambda question, *args, **kwargs: question)
+    c = _client(monkeypatch, tmp_path, CountingAsk(answer), THINQEE_TRUST_PROXY=1, THINQEE_RATE_PER_DAY=2)
+
+    def ask(question: str, who: str, **body) -> str:
+        return c.post("/api/ask", json={"question": question, **body},
+                      headers={"X-Forwarded-For": who}).json()["verdict"]
+
+    follow_up = {"history": [{"q": "first", "a": "yes"}]}  # takes its share before it is even understood
+    assert [ask("first", "203.0.113.7"), ask("second", "203.0.113.7", **follow_up)] == ["answer", "answer"]
+    assert [ask("third", "203.0.113.7"), ask("fourth", "203.0.113.7", **follow_up)] == ["budget", "budget"]
+    assert ask("first", "203.0.113.7") == "answer"  # somebody has paid for that one already
+    assert ask("third", "198.51.100.4") == "answer"
+
+
+def test_the_limit_per_visitor_can_be_switched_off(monkeypatch, tmp_path, answer) -> None:
+    """For a backend that asks on behalf of its visitors: they all have one address here."""
+    c = _client(monkeypatch, tmp_path, CountingAsk(answer), THINQEE_RATE_PER_DAY=0, THINQEE_RATE_PER_MIN=1000)
+    assert {c.post("/api/ask", json={"question": f"q{i}"}).json()["verdict"] for i in range(110)} == {"answer"}
+
+
+def test_the_owner_hears_once_that_the_day_is_spent(monkeypatch, tmp_path, answer, caplog) -> None:
+    c = _client(monkeypatch, tmp_path, CountingAsk(answer), THINQEE_DAILY_BUDGET=1)
+    for question in ("one", "two", "three"):
+        c.post("/api/ask", json={"question": question})
+    assert [r.getMessage() for r in caplog.records if "THINQEE_DAILY_BUDGET" in r.getMessage()] == [
+        "All 1 questions of today are used up (THINQEE_DAILY_BUDGET). Visitors get cached answers until tomorrow."]
+
+
+@pytest.mark.parametrize(("trusted", "warnings"), [(0, 1), (1, 0)])
+def test_an_unknown_proxy_is_pointed_out_once(monkeypatch, tmp_path, answer, caplog, trusted, warnings) -> None:
+    """Without THINQEE_TRUST_PROXY all visitors behind it share the limits of one, and nobody can see why."""
+    from thinqee.api.caller import _point_out_proxy
+
+    _point_out_proxy.cache_clear()
+    c = _client(monkeypatch, tmp_path, CountingAsk(answer), THINQEE_TRUST_PROXY=trusted)
+    for question in ("one", "two"):
+        c.post("/api/ask", json={"question": question}, headers={"X-Forwarded-For": "203.0.113.7"})
+    assert sum("THINQEE_TRUST_PROXY" in r.getMessage() for r in caplog.records) == warnings
+
+
 def test_decline_is_logged_to_identity_free_queue(monkeypatch, tmp_path) -> None:
     decline = AskResult(question="", verdict="decline", answer="Not something I'll do.",
                         sources=[], language="en", lane=Lane.VALUES)
@@ -443,6 +486,7 @@ def test_an_error_names_the_field_and_repeats_nothing(monkeypatch, tmp_path, ans
     ("someone@example.org", 200), ("first.last+tag@mail.example.co.uk", 200), (None, 200),
     ("a@example.org, b@example.org", 422), ("a@example.org\nBcc: b@example.org", 422),
     ("Someone <a@example.org>", 422), ("nobody", 422), ("a\x1b[2J@example.org", 422),
+    ("=?utf-8?q?a=40example.org=2C?=@example.org", 422), ("a@example", 422),
 ])
 def test_a_visitor_leaves_one_address_their_own(monkeypatch, tmp_path, answer, address, status) -> None:
     """The follow-up goes to whatever stands here, signed by the owner."""

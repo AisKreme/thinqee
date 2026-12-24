@@ -30,6 +30,7 @@ The server runs as the user `thinqee`, without root and without any extra privil
    THINQEE_DAILY_BUDGET=500                    # questions per day that may reach the model
    THINQEE_OWNER_TOKEN=...                     # optional: unlocks the owner console at /console
    ```
+   Every other setting is explained in [`configuration.md`](configuration.md).
 
    The hosted default is `mistral:mistral-small-latest`: an answer takes two model calls while a
    visitor waits, and this model reasons only when asked to. All `AI_MODEL_*` per-role overrides are
@@ -134,21 +135,21 @@ manage — by default nothing writes them:
   `--log-opt max-size=10m --log-opt max-file=3` (or the compose `logging:` block).
 
 Before a public launch, copy [`privacy-annex.md`](privacy-annex.md) into your site's privacy policy —
-it states exactly what is stored, why, and for how long. Set the retention you promise there with
-`thinqee queue prune` on a schedule (see below).
+it states exactly what is stored, why, and for how long.
 
 ## Retention
 
-Question-queue items and the answer cache are pruned by `thinqee queue prune` — run it on a schedule
-(a daily cron, or a compose `ofelia`/host cron). The defaults match what the privacy annex states:
+The server deletes old questions and answers by itself, when it starts and once a day after that. The
+defaults are what the privacy annex states. Other periods go into `.env`; put the same numbers into your
+privacy policy:
 
-```bash
-thinqee queue prune                       # resolved-but-unpromoted items → 90 days, unresolved → 180
-thinqee queue prune --resolved-days 30    # tighten it; put the number you choose in your privacy policy
+```
+THINQEE_UNRESOLVED_DAYS=180   # questions you have not reviewed
+THINQEE_RESOLVED_DAYS=90      # questions you have reviewed
 ```
 
-Follow-up email addresses are never kept past their single send (`mark_dispatched` deletes the address,
-keeping only a timestamp). Whatever retention you promise in the privacy annex, enforce it here.
+`thinqee queue prune` does the same at once. Follow-up email addresses are never kept past their single
+send (`mark_dispatched` deletes the address, keeping only a timestamp).
 
 ## Answering a visitor by mail
 
@@ -183,9 +184,12 @@ file sets `THINQEE_TRUST_PROXY=1` for the one proxy in front of it, Caddy. Put a
 it is `2`. Whoever opens the port to visitors without any proxy has to set it to `0`, or they can pass off
 a forged `X-Forwarded-For` as their address.
 
-If your own backend asks on behalf of its visitors, they all arrive from one address. Limit them there,
-and raise `THINQEE_RATE_PER_MIN` (10 by default, plus `THINQEE_RATE_BURST` at once) here. The daily budget
-stays in force either way.
+Of the questions that reach the model, a visitor gets 100 per day (`THINQEE_RATE_PER_DAY`), so that nobody
+can use up the 500 of `THINQEE_DAILY_BUDGET` alone. Cached answers cost nothing and don't count.
+
+If your own backend asks on behalf of its visitors, they all arrive from one address. Limit them there. Here,
+set `THINQEE_RATE_PER_DAY=0` and raise `THINQEE_RATE_PER_MIN` (10 by default, plus `THINQEE_RATE_BURST` at
+once). The daily budget stays in force either way.
 
 A question that takes longer than `THINQEE_ANSWER_TIMEOUT` seconds (25 by default) or fails ends in HTTP
 503 with the verdict `unavailable`. Give any proxy or client in front of thinqee a few seconds more.

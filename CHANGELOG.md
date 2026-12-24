@@ -31,6 +31,11 @@ turned up.
 - **The widget** asks the server its script came from, no longer the address of the page it stands on. The
   script tag needs `type="module"`, as every published snippet has it.
 - **`THINQEE_DAILY_BUDGET`** counts the questions that may reach the model, answered or not.
+- **One visitor** gets 100 of these questions a day. If your own backend asks for all of its visitors, set
+  `THINQEE_RATE_PER_DAY=0`.
+- **Old questions are deleted** without a cron job: after 180 days if you have not reviewed them, after 90 if
+  you have, also those that became an eval question. `THINQEE_UNRESOLVED_DAYS` and `THINQEE_RESOLVED_DAYS`
+  change that. Go through `thinqee queue review` before you start the new version.
 - **`THINQEE_TRUST_PROXY`** is the number of proxies in front of the server. For one proxy that is `1`,
   as before.
 - **`THINQEE_OWNER_TOKEN`** needs at least 32 characters, or the server does not start.
@@ -66,6 +71,10 @@ never the question. Evals and the command line keep their patience.
 
 - The daily budget is taken before the model is asked. Parallel questions used to see the same count and
   pass together, and a follow-up was rewritten by the model before anyone looked at the budget.
+- One address could use up the 500 questions of a day in 49 minutes, and everybody else read that the budget
+  is spent. `THINQEE_RATE_PER_DAY` gives a visitor 100 of them, refilled around the clock. The log says once
+  a day when the budget is gone, and once if all visitors seem to share one address because
+  `THINQEE_TRUST_PROXY` is not set.
 - The rate limit used to trust the first `X-Forwarded-For` entry, which a client can write itself. It now
   counts from the proxy that is trusted. An IPv6 /64 is one caller, and idle callers are forgotten.
 - The mounted MCP endpoint goes through the same cache, rate limit and budget as `/api/ask`. It used to
@@ -121,6 +130,15 @@ what an older version stored. Every script and every emoji stays as it was typed
 - Half a character or a `NaN` in a request ends in HTTP 422 instead of 500. Error messages name the field
   and no longer repeat what was sent.
 
+### What is stored, and for how long
+
+The privacy annex promised that old questions are deleted, but that took a cron job nobody was told to set
+up. The server now does it at the start and once a day. The annex also said that every question is stored
+and that feedback stores no text. In fact only a question without an answer is stored, one that was declined
+or one whose answer a visitor found unhelpful, and then with its text. It now says so in both languages, and
+names the cached answers and the traces, which contain every question. **If you have copied the old text into
+your privacy policy, replace it.**
+
 ### Mistakes end in an explanation
 
 A note with broken frontmatter, the mistake every newcomer makes first, ended every command in a page of
@@ -141,6 +159,12 @@ longer print the key.
 - The certificate of the mail server is checked. Before, anyone between the two could read the password.
   Port 465 works, and a server that never answers no longer hangs the command.
 - You see the whole mail before you agree to it. The settings are in [`docs/deploy.md`](docs/deploy.md).
+
+### Every setting in one place
+
+[`docs/configuration.md`](docs/configuration.md) explains all of them. Fourteen were known only to the code. A test
+fails when one is missing there. `OTEL_EXPORTER_OTLP_ENDPOINT` now means what OpenTelemetry says it means,
+the address of the collector. Traces used to be sent to an address where nobody took them.
 
 ### Packages and containers
 

@@ -51,12 +51,12 @@ because the grounding boundary (layer 1) holds regardless.
 
 - The model API key lives only as a server-side environment variable; it never appears in a response,
   a log, or the review queue.
-- The public API is CORS-locked by default, per-IP rate-limited, and has a daily model-call budget
-  (falls back to cache-only). The review queue is identity-free (no IP, no user agent, no fingerprint).
-- Visitor feedback (`POST /api/feedback`) is one bit — helpful / not — with no free-text field: it
-  stores only a cache key, a counter and a timestamp, so there is nothing identifying or free-form to
-  leak. It only enqueues an owner-review item; it never changes an answer on its own.
-- Questions and feedback are **identity-free and (for feedback) text-free by construction**, and the
+- The public API is CORS-locked by default. Questions are limited per IP address, by the minute and by the
+  day, and a daily budget limits what all visitors together can cost (after that there are cached answers
+  only). The review queue is identity-free (no IP, no user agent, no fingerprint).
+- Visitor feedback (`POST /api/feedback`) is one bit — helpful / not — with no free-text field. A "not
+  helpful" puts the question that was asked into the review queue; it never changes an answer on its own.
+- Questions and feedback are **identity-free by construction**, and the
   widget sets no tracking identifiers, so a deployment needs no consent banner. A copy-ready
   privacy-policy annex (EN + DE, with code anchors) ships in [`docs/privacy-annex.md`](docs/privacy-annex.md);
   guard tests (`tests/test_privacy.py`) freeze the identity-free schema and the three-key storage inventory.

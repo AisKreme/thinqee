@@ -57,7 +57,7 @@ class SMTPMailer:
                     s.starttls(context=verified)
                 if self.user:
                     s.login(self.user, self.password or "")
-                s.send_message(msg)
+                s.send_message(msg, to_addrs=[to])  # to nobody else, whatever the header may be read as
         except OSError as exc:  # also what every SMTP and TLS error is
             raise ConfigError(f"The mail to {to} was not sent, {self.host}:{self.port} said: {exc}") from exc
 

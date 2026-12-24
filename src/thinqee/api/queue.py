@@ -164,7 +164,7 @@ class QueueLog:
             c.execute("UPDATE queue SET promoted=1 WHERE id=?", (item_id,))
 
     def prune(self, *, unresolved_days: int = 180, resolved_days: int = 90) -> int:
-        """Enforce retention (5.7): expire old unresolved items and old, non-promoted resolved ones."""
+        """Enforce retention (5.7): expire old unresolved items and old resolved ones."""
         now = time.time()
         unresolved_cut = now - unresolved_days * 86_400
         resolved_cut = now - resolved_days * 86_400
@@ -172,7 +172,7 @@ class QueueLog:
             cur = c.execute(
                 "DELETE FROM queue WHERE "
                 "(resolved_at IS NULL AND created_at < ?) OR "
-                "(resolved_at IS NOT NULL AND promoted = 0 AND resolved_at < ?)",
+                "(resolved_at IS NOT NULL AND resolved_at < ?)",
                 (unresolved_cut, resolved_cut),
             )
             return cur.rowcount

@@ -187,10 +187,12 @@ never come here: they meet the persona through the widget **embedded on your own
 ([`EMBEDDING.md`](https://github.com/AisKreme/thinqee/blob/main/EMBEDDING.md)). `serve` also pre-warms the answers to your own chip questions at
 startup, so the first visitor never waits for a question you put on your own front page.
 
-Hardened for a public link: SQLite answer cache with single-flight, per-IP rate limit + a daily
+Hardened for a public link: SQLite answer cache with single-flight, limits per IP address and day + a daily
 budget cap (a traffic spike can't bankrupt a free tier), an identity-free review queue, an
-identity-free and text-free feedback bit (its own rate limit), and CORS + CSP locked. Boring,
-EU-hostable deployment via `Dockerfile` + `docker-compose.yml` + Caddy.
+identity-free feedback bit (its own rate limit), and CORS + CSP locked. Boring,
+EU-hostable deployment via `Dockerfile` + `docker-compose.yml` + Caddy, explained in
+[`docs/deploy.md`](https://github.com/AisKreme/thinqee/blob/main/docs/deploy.md). Every setting is listed in
+[`docs/configuration.md`](https://github.com/AisKreme/thinqee/blob/main/docs/configuration.md).
 
 ### The console: your content roadmap
 
@@ -290,7 +292,7 @@ install one by copying its folder into your agent's skills directory:
 | HTTP API + web terminal + cache / rate-limit / budget | ✅ |
 | Learning loop: queue → `digest` → `interview`/`review` → signed note | ✅ |
 | Owner console: token-gated `/` — queue, browser gap-interview → unsigned draft, promote → eval snippet | ✅ |
-| Consent follow-up mail (send once, delete address) · `prune` retention | ✅ |
+| Consent follow-up mail (send once, delete address) · old questions are deleted by themselves | ✅ |
 | OpenTelemetry tracing → self-hosted Phoenix (optional) | ✅ |
 | Eval gate: hybrid Judge, binary refusal + honest-IDK rule, `eval`/`report`, self-test, CI | ✅ |
 | `thinqee diff <ref>`: replay the bound questions across two KB commits — which answers change (verdict/sources/text), CI-gateable exit code | ✅ |
@@ -323,7 +325,9 @@ rules: every note in the demo knowledge base is human-signed, and every release 
 
 ## Privacy
 
-Question text is logged **without any identity** (no IP, user agent, or fingerprint). Follow-up
+A question is stored only if the notes had no answer, if it was declined or if the visitor found the answer
+unhelpful, and always **without any identity** (no IP, user agent, or fingerprint). The server deletes stored
+questions by itself, after 180 days at the latest. Follow-up
 emails are opt-in only, sent once, then the address is deleted. You choose the inference provider and
 with it where questions are processed; a local model keeps them on your machine. Observability is self-hosted; nothing goes to a
 third-party APM. The widget sets no tracking identifiers and needs **no cookie banner** — it writes

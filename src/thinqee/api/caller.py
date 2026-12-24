@@ -3,9 +3,20 @@
 
 from __future__ import annotations
 
+import functools
 import ipaddress
+import logging
 
 from thinqee.config import env_number
+
+_log = logging.getLogger("thinqee")
+
+
+@functools.cache  # once is enough
+def _point_out_proxy() -> None:
+    # "If", because anybody can send this header, and trusting it without a proxy lifts the limits.
+    _log.warning("A request came with X-Forwarded-For and THINQEE_TRUST_PROXY is not set. If there is a proxy in "
+                 "front of this server, all visitors count as one. Then set it to the number of proxies.")
 
 
 def trusted_proxies() -> int:
@@ -22,6 +33,8 @@ def caller(request) -> str:
     seen = [a.strip() for a in ",".join(request.headers.getlist("x-forwarded-for")).split(",") if a.strip()]
     if 0 < proxies <= len(seen):
         return _customer(seen[-proxies])
+    if seen and not proxies:
+        _point_out_proxy()
     return _customer(request.client.host) if request.client else "unknown"
 
 

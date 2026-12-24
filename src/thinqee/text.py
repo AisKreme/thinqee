@@ -8,8 +8,9 @@ from typing import Annotated, Any
 
 from pydantic import BeforeValidator
 
-# One address and nothing around it. A mail server sends to everybody it finds in the header.
-ONE_ADDRESS = r'^[^\s@,;:<>()\[\]\\"]+@[^\s@,;:<>()\[\]\\"]+\.[^\s@,;:<>()\[\]\\"]+$'
+# One address and nothing around it. A mail server sends to everybody it finds in the header, and "=?" there
+# starts an encoded text that can hide more of them. Otherwise this is what a browser accepts as an address.
+ONE_ADDRESS = r"^[A-Za-z0-9.!#$%&'*+/^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"
 
 # Persian, Hindi, Arabic, Hebrew and emoji are written with these, though never with more than two in a row.
 JOINERS = "\u200c-\u200f\ufe0e\ufe0f"

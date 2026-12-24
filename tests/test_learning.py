@@ -99,7 +99,8 @@ def test_mail_goes_only_to_a_server_that_can_prove_its_name(monkeypatch, port, k
         def login(self, user, password) -> None:
             assert used["context"], "the password must not leave before the connection is safe"
 
-        def send_message(self, message) -> None:
+        def send_message(self, message, *, to_addrs) -> None:
+            assert to_addrs == [message["To"]]
             used["to"] = message["To"]
 
     for name in ("SMTP", "SMTP_SSL"):
@@ -120,6 +121,17 @@ def test_prune_expires_old_items(tmp_path) -> None:
         c.execute("UPDATE queue SET created_at=? WHERE id=?", (time.time() - 200 * 86_400, old))
     assert q.prune(unresolved_days=180, resolved_days=90) == 1
     assert len(q.all()) == 1
+
+
+def test_prune_makes_no_exception_for_a_promoted_question(tmp_path) -> None:
+    """The privacy text knows none. The question lives on in the eval set, where the owner put it."""
+    q = QueueLog(tmp_path / "q.db")
+    item = q.log("how do you plan?", "no_coverage", "craft")
+    q.mark_promoted(item)
+    q.resolve(item, "methods/plan.md")
+    with sqlite3.connect(q.path) as c:
+        c.execute("UPDATE queue SET resolved_at=?", (time.time() - 91 * 86_400,))
+    assert q.prune(unresolved_days=180, resolved_days=90) == 1
 
 
 # --- interviewer --------------------------------------------------------------------------
@@ -291,6 +303,30 @@ def test_pipeline_emits_identity_free_spans() -> None:
     for s in exporter.get_finished_spans():
         for v in (s.attributes or {}).values():
             assert "@" not in str(v)  # no email ever lands on a span
+
+
+@pytest.mark.parametrize(("setting", "value", "address"), [
+    ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4318", "http://collector:4318/v1/traces"),
+    ("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://collector:4318/own", "http://collector:4318/own"),
+    ("PHOENIX_COLLECTOR_ENDPOINT", "http://phoenix:6006/v1/traces", "http://phoenix:6006/v1/traces"),
+    ("PHOENIX_COLLECTOR_ENDPOINT", "http://phoenix:6006", "http://phoenix:6006/v1/traces"),
+])
+def test_traces_go_where_the_setting_means(monkeypatch, setting, value, address) -> None:
+    """The first is the address of the collector, not of its trace inbox. Spans sent there got lost."""
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import export
+
+    import thinqee.observability.tracing as tr
+
+    used = []
+    monkeypatch.setattr(export, "BatchSpanProcessor", lambda exporter: used.append(exporter._endpoint) or
+                        export.SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(trace, "set_tracer_provider", lambda provider: None)
+    monkeypatch.setattr(tr, "_TRACER", None)
+    monkeypatch.setattr(tr, "_TRIED", False)
+    monkeypatch.setenv(setting, value)
+    assert tr.setup_tracing() is True
+    assert used == [address]
 
 
 def test_append_eval_candidate_accepts_no_coverage(tmp_path) -> None:

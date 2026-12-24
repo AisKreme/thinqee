@@ -743,8 +743,57 @@ def test_eval_explains_a_broken_eval_set(workspace, content, problem) -> None:
     assert "questions.md" in r.output and problem in r.output
 
 
-@pytest.mark.parametrize("setting", ["THINQEE_RATE_PER_MIN", "THINQEE_RATE_BURST", "THINQEE_DAILY_BUDGET",
-                                     "THINQEE_ANSWER_TIMEOUT", "THINQEE_TRUST_PROXY"])
+def _ages(queue, item_id: int, days: float) -> None:
+    import sqlite3
+    import time
+
+    with sqlite3.connect(queue.path) as c:
+        c.execute("UPDATE queue SET created_at=? WHERE id=?", (time.time() - days * 86_400, item_id))
+
+
+def test_the_server_deletes_old_questions_by_itself(workspace, monkeypatch) -> None:
+    """The privacy text promises it, and it used to happen only if the owner had thought of a cron job."""
+    import threading
+
+    import uvicorn
+
+    from thinqee.api.queue import QueueLog
+
+    queue = QueueLog(workspace.parent / "data" / "queue.db")
+    _ages(queue, queue.log("before the start", "no_coverage", "craft"), 41)
+    fresh = queue.log("still running", "no_coverage", "craft")
+    next_day, pruned = threading.Event(), threading.Event()
+
+    def sleep(seconds: float) -> None:
+        assert seconds == 86_400
+        if next_day.is_set():  # the second night: the day before has been cleaned up
+            pruned.set()
+            threading.Event().wait()
+        next_day.wait()
+
+    def a_day_of_serving(*args, **kwargs) -> None:
+        assert [row["id"] for row in queue.all()] == [fresh]
+        _ages(queue, fresh, 41)
+        next_day.set()
+        assert pruned.wait(5) and queue.all() == []
+
+    monkeypatch.setattr("thinqee.cli.main.time.sleep", sleep)
+    monkeypatch.setattr(uvicorn, "run", a_day_of_serving)
+    monkeypatch.setenv("THINQEE_UNRESOLVED_DAYS", "40")
+    r = runner.invoke(app, ["serve", "--no-warm"], catch_exceptions=False)
+    assert r.exit_code == 0, r.output
+
+
+@pytest.mark.parametrize("days", ["soon", "0"])
+def test_a_retention_that_makes_no_sense_stops_the_start(workspace, monkeypatch, days) -> None:
+    """`0` could mean "keep nothing" or "delete nothing". Better ask than guess."""
+    monkeypatch.setenv("THINQEE_UNRESOLVED_DAYS", days)
+    r = runner.invoke(app, ["serve", "--no-warm"])
+    assert r.exit_code != 0 and "THINQEE_UNRESOLVED_DAYS" in r.output
+
+
+@pytest.mark.parametrize("setting", ["THINQEE_RATE_PER_MIN", "THINQEE_RATE_BURST", "THINQEE_RATE_PER_DAY",
+                                     "THINQEE_DAILY_BUDGET", "THINQEE_ANSWER_TIMEOUT", "THINQEE_TRUST_PROXY"])
 def test_serve_names_a_setting_that_is_no_number(workspace, monkeypatch, setting) -> None:
     """`THINQEE_TRUST_PROXY=true` is the one that hurt: it counted as no proxy, so all visitors shared one
     allowance."""

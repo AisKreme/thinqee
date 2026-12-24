@@ -3,9 +3,12 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from contextlib import contextmanager
+from urllib.parse import urlsplit
 
+_log = logging.getLogger("thinqee")
 _TRACER = None
 _TRIED = False
 
@@ -40,13 +43,14 @@ def span(name: str, **attributes):
 def setup_tracing(*, service_name: str = "thinqee", endpoint: str | None = None) -> bool:
     """Configure OTLP export to a self-hosted collector (Phoenix). Returns True if enabled.
 
-    Endpoint resolution: explicit arg → ``PHOENIX_COLLECTOR_ENDPOINT`` →
-    ``OTEL_EXPORTER_OTLP_ENDPOINT``. With none set, tracing stays a no-op.
+    Endpoint resolution: explicit arg → ``PHOENIX_COLLECTOR_ENDPOINT`` → the standard
+    ``OTEL_EXPORTER_OTLP_*`` variables. With none set, tracing stays a no-op.
     """
-    endpoint = endpoint or os.environ.get("PHOENIX_COLLECTOR_ENDPOINT") or os.environ.get(
-        "OTEL_EXPORTER_OTLP_ENDPOINT"
-    )
-    if not endpoint:
+    endpoint = endpoint or os.environ.get("PHOENIX_COLLECTOR_ENDPOINT")
+    if endpoint and not urlsplit(endpoint).path.strip("/"):
+        endpoint = endpoint.rstrip("/") + "/v1/traces"
+    if not (endpoint or os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT")
+            or os.environ.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")):
         return False
     try:
         from opentelemetry import trace
@@ -55,9 +59,12 @@ def setup_tracing(*, service_name: str = "thinqee", endpoint: str | None = None)
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import BatchSpanProcessor
     except ImportError:
+        _log.warning("No traces are sent: install the `observability` extra "
+                     "(pip install 'thinqee[observability]').")
         return False
 
     provider = TracerProvider(resource=Resource.create({"service.name": service_name}))
+    # Without an endpoint of ours the exporter reads the standard variables, by the rules of OpenTelemetry.
     provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint)))
     trace.set_tracer_provider(provider)
     global _TRACER, _TRIED
