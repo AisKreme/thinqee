@@ -148,6 +148,7 @@
 .answer { margin: 8px 0 0; white-space: pre-wrap; line-height: 1.5; font-size: 14px; }
 .meta { margin-top: 10px; color: var(--_dim); font-size: 12px;
   border-top: var(--_divider); padding-top: 8px; }
+.meta:empty { display: none; }
 .meta a, .src { color: var(--_accent); }
 a.src { cursor: pointer; }
 .mailto { color: var(--_accent); text-decoration: none; display: inline-block; padding: 5px 0; }

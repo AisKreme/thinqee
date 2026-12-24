@@ -114,6 +114,13 @@ def test_the_widget_names_no_other_server() -> None:
         assert not re.findall(r"https?://(?!schema\.org/)[^\s\"'`)]+|\bimport\(", src), name
 
 
+def test_there_is_no_line_under_an_answer_with_nothing_below_it() -> None:
+    """A refusal has no sources, and without THINQEE_CONTACT_EMAIL no address either."""
+    for name, skin in (("terminal", TERMINAL), ("chat", CHAT)):
+        assert ".meta:empty { display: none; }" in skin, name
+        assert re.search(r'<div class="meta">\$\{[^<>]*\}</div>', skin), f"{name}: a blank inside is not :empty"
+
+
 def test_a_page_with_a_strict_policy_need_not_allow_inline_styles() -> None:
     """A Content-Security-Policy refuses a <style> and a style attribute, in a shadow root as well. A sheet
     made by a script is exempt."""

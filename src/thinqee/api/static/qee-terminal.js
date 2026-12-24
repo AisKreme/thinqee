@@ -77,6 +77,7 @@ input[type=text]:focus-visible { outline: none; }
 .answer { margin: 8px 0 0; white-space: pre-wrap; line-height: 1.5; font-size: 15px; }
 .meta { margin-top: 12px; color: var(--_dim); font-size: 12px;
   border-top: 1px dashed var(--_border); padding-top: 10px; }
+.meta:empty { display: none; }
 .meta a, .src { color: var(--_accent); } a.src { cursor: pointer; }
 .mailto { color: var(--_accent); text-decoration: none; display: inline-block; padding: 5px 0; }
 .privacy { color: var(--_dim); font-size: 11px; margin: 0; }
