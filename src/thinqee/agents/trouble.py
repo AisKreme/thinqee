@@ -8,6 +8,7 @@ never repeats the request, because the log must not hold what visitors ask.
 
 from __future__ import annotations
 
+import re
 import sys
 
 _FOR_STATUS = {
@@ -21,6 +22,8 @@ _FOR_STATUS = {
          "AI_… setting of yours.",
     429: "The provider is limiting you: too many questions at once, or the quota is used up.",
 }
+# The status says as little as "rejected" about it, and every server has words of its own.
+_TOO_LONG = re.compile(r"context.?(?:length|size|window)|prompt is too long", re.IGNORECASE)
 
 
 def _errors():
@@ -41,7 +44,11 @@ def explain(exc: BaseException) -> str | None:
         return None
     if isinstance(exc, errors.ModelHTTPError):
         status, model = getattr(exc, "status_code"), getattr(exc, "model_name")
-        return f"{_FOR_STATUS.get(status, 'The provider has a problem. Try again later.')} (HTTP {status} for {model})"
+        said = _FOR_STATUS.get(status, "The provider has a problem. Try again later.")
+        if 400 <= status < 500 and _TOO_LONG.search(str(getattr(exc, "body", ""))):
+            said = ("The notes and the question are more than the model can read at once. Give it more room (with "
+                    "Ollama: OLLAMA_CONTEXT_LENGTH=16384 or more), or set AI_MODEL to one that has it.")
+        return f"{said} (HTTP {status} for {model})"
     if isinstance(exc, errors.IncompleteToolCall):
         return "The answer was cut off. AI_MAX_OUTPUT_TOKENS may be too small."
     if is_unusable_reply(exc):

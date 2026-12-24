@@ -17,7 +17,7 @@ from thinqee.agents.answerer import perspective_answer
 from thinqee.agents.gatekeeper import classify, deterministic_screen
 from thinqee.agents.schemas import AskResult, Verdict
 from thinqee.kb.loader import KnowledgeBase
-from thinqee.kb.models import Lane
+from thinqee.kb.models import Lane, NoteType
 from thinqee.observability import span
 
 if TYPE_CHECKING:
@@ -77,6 +77,12 @@ def _enforce_grounding(verdict: str, answer: str, sources: list[str], kb: Knowle
     else:
         answer = _guardrail_line(answer, kb) or _decline_line(None, question, kb)
     return verdict, answer, []
+
+
+def _real_templates(refs: list[str], kb: KnowledgeBase) -> list[str]:
+    """Templates are references like the sources, so nothing gets out that is not a signed note either."""
+    templates = {n.path for n in kb.notes if n.frontmatter.type is NoteType.TEMPLATE}
+    return [ref for ref in refs if ref in templates and kb.citable_source(ref)]
 
 
 def _perspective(question: str, kb: KnowledgeBase, model: "Model",
@@ -150,6 +156,6 @@ def ask(
             answer=answer,
             sources=sources,
             language=_language(verdict, ans.language, question, kb),
-            template_refs=ans.template_refs if verdict == Verdict.ANSWER else [],
+            template_refs=_real_templates(ans.template_refs, kb) if verdict == Verdict.ANSWER else [],
             lane=gate.lane,
         )

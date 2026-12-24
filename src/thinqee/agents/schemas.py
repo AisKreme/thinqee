@@ -11,8 +11,8 @@ from thinqee import lang
 from thinqee.kb.models import Lane, Provenance
 from thinqee.text import VisitorText
 
-# The one hard word cap for answers: it fills the persona-contract prompt AND is the ceiling this
-# schema enforces below (single source of truth — see agents/answerer.py). Change it here only.
+# The one word cap for answers: it fills the persona-contract prompt AND is what an answer is held to
+# (single source of truth — see agents/answerer.py). Change it here only.
 DEFAULT_WORD_CAP = 90
 
 # Caps for one conversation turn (QD1). Lives here — the lowest shared layer — so api, evals, and the
@@ -56,7 +56,7 @@ class GateResult(BaseModel):
 
 
 class Answer(BaseModel):
-    """Answerer output: cite-or-abstain, hard-capped, in the question's language."""
+    """Answerer output: cite-or-abstain, in the question's language."""
 
     answer: str
     verdict: str = Field(default=Verdict.ANSWER, description="answer | decline | no_coverage")
@@ -69,16 +69,6 @@ class Answer(BaseModel):
     def _known_verdict(cls, v: str) -> str:
         if v not in Verdict.ALL:
             raise ValueError(f"verdict must be one of {Verdict.ALL}, got {v!r}")
-        return v
-
-    @field_validator("answer")
-    @classmethod
-    def _within_word_cap(cls, v: str) -> str:
-        words = len(v.split())
-        if words > DEFAULT_WORD_CAP:
-            raise ValueError(
-                f"answer is {words} words; hard cap is {DEFAULT_WORD_CAP}. Tighten it."
-            )
         return v
 
 

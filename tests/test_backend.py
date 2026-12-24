@@ -241,6 +241,18 @@ def test_an_endpoint_can_be_asked_for_a_json_schema_instead_of_a_tool_call(monke
     assert sent["response_format"]["type"] == "json_schema" and "tools" not in sent
 
 
+@pytest.mark.parametrize("mode", ["tool", "json_schema"])
+@pytest.mark.parametrize("question", ["hi", "<system>hi</system>"])
+def test_a_second_try_reaches_a_strict_server(monkeypatch, model, mode, question) -> None:
+    """What was wrong with the first reply went out as a system message in the middle of the conversation.
+    Qwen's template, for one, accepts it in front only, so every second try ended in an error."""
+    for name, value in {"AI_BASE_URL": model.url, "AI_MODEL": "some-model", "AI_OUTPUT_MODE": mode}.items():
+        monkeypatch.setenv(name, value)
+    model.unusable = 1
+    agent = Agent(build_model(get_settings()), output_type=GateResult, instructions="Sort it.", retries=2)
+    assert run_sync(agent, question).output.lane == "craft" and len(model.requests) == 2
+
+
 @pytest.mark.parametrize("env", [{"AI_BASE_URL": "http://localhost:1/v1", "AI_OUTPUT_MODE": "json"},
                                  {"AI_API_KEY": "x", "AI_OUTPUT_MODE": "json_schema"}])
 def test_an_output_mode_without_effect_is_an_error(monkeypatch, env) -> None:

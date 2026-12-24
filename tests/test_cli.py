@@ -994,6 +994,22 @@ def test_a_model_that_does_not_answer_is_explained(workspace, monkeypatch, comma
     assert setting in r.output and "says who?" in r.output  # what to look at, and the provider's own words
 
 
+@pytest.mark.parametrize("words", [
+    "request (11855 tokens) exceeds the available context size (4096 tokens), try increasing it",
+    "This model's maximum context length is 8192 tokens. However, your messages resulted in 11855 tokens.",
+    "prompt is too long: 211855 tokens > 200000 maximum",
+], ids=["Ollama", "vLLM", "Anthropic"])
+def test_notes_that_do_not_fit_into_the_model_are_explained(words) -> None:
+    """On most laptops Ollama gives a model room for 4096 tokens. The demo needs three times that, and the
+    first question of a newcomer ended in a hint at settings that had nothing to do with it."""
+    from pydantic_ai.exceptions import ModelHTTPError
+
+    from thinqee.agents.trouble import explain
+
+    said = explain(ModelHTTPError(400, "m", {"message": words}))
+    assert said and "OLLAMA_CONTEXT_LENGTH" in said and "AI_OUTPUT_MODE" not in said and words not in said
+
+
 def test_one_unusable_reply_does_not_cost_the_whole_run(workspace, monkeypatch) -> None:
     """After an hour and some money, one question the model could not get into the right format ended it all."""
     from pydantic_ai.exceptions import UnexpectedModelBehavior

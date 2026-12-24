@@ -9,9 +9,12 @@ import pytest
 from pydantic_ai.models.test import TestModel
 
 from thinqee import voice
+from thinqee.agents.answerer import answer
 from thinqee.agents.gatekeeper import build_gatekeeper, classify, deterministic_screen
 from thinqee.agents.pipeline import ask
 from thinqee.agents.schemas import Answer, Verdict
+from thinqee.backend import build_model
+from thinqee.config import get_settings
 from thinqee.kb.loader import load_kb
 from thinqee.kb.models import Lane
 
@@ -210,12 +213,40 @@ def test_pipeline_honors_smalltalk_gibberish_decline_without_answerer(kb, reason
     assert result.sources == []
 
 
+# --- the word cap ---------------------------------------------------------------------------
+
+@pytest.fixture(params=["tool", "json_schema"])
+def answered(request, monkeypatch, model, kb):
+    """What an answer that is so many words long, reply after reply, turns into."""
+    for name, value in {"AI_BASE_URL": model.url, "AI_MODEL": "m", "AI_OUTPUT_MODE": request.param}.items():
+        monkeypatch.setenv(name, value)
+
+    def answered(*lengths: int) -> int:
+        model.texts = [" ".join(["word"] * length) for length in lengths]
+        return len(answer("How?", build_model(get_settings()), kb, Lane.CRAFT).answer.split())
+
+    return answered
+
+
+def test_an_answer_that_is_too_long_is_shortened_by_the_model(answered, model) -> None:
+    assert answered(91, 90) == 90
+    assert "answer is 91 words; hard cap is 90" in str(model.requests[1]["messages"])
+
+
+def test_a_long_answer_is_better_than_none(answered, model) -> None:
+    """A small model that is told to be brief may not manage it. After the third try its answer was thrown
+    away, although it was right and named its note, and the visitor read that something had gone wrong."""
+    assert answered(166, 151) == 151 and len(model.requests) == 2
+
+
+def test_an_answer_out_of_all_proportion_is_none(answered) -> None:
+    from pydantic_ai.exceptions import UnexpectedModelBehavior
+
+    with pytest.raises(UnexpectedModelBehavior):
+        answered(500, 500, 500)
+
+
 # --- schema guardrails --------------------------------------------------------------------
-
-def test_answer_word_cap_enforced() -> None:
-    with pytest.raises(ValueError, match="hard cap"):
-        Answer(answer=" ".join(["word"] * 91), verdict="answer")
-
 
 def test_answer_rejects_unknown_verdict() -> None:
     with pytest.raises(ValueError, match="verdict must be one of"):
@@ -332,14 +363,14 @@ def test_pipeline_privacy_neighbour_is_not_screened(kb, monkeypatch) -> None:
 # --- ADR-029: cite-or-abstain enforced in the serving pipeline ----------------------------------
 
 def _ask_with_answerer_sources(monkeypatch, kb, sources, *, answer="I run locally.", verdict="answer",
-                               question="how do I set this up?"):
+                               question="how do I set this up?", templates=("templates/ghost.md",)):
     """Run pipeline.ask with a mocked answerer that emits `sources`, to exercise _enforce_grounding."""
     from thinqee.agents import answerer as answerer_mod
     from thinqee.agents import pipeline as pipeline_mod
 
     gate = TestModel(custom_output_args={"lane": "craft", "verdict": "answer"})
     amodel = TestModel(custom_output_args={"answer": answer, "verdict": verdict, "sources": sources,
-                                           "language": "en", "template_refs": ["templates/ghost.md"]})
+                                           "language": "en", "template_refs": list(templates)})
     real = answerer_mod.answer
     monkeypatch.setattr(pipeline_mod, "run_answerer",
                         lambda q, _m, kb_, lane, **kw: real(q, amodel, kb_, lane, **kw))
@@ -397,6 +428,14 @@ def test_grounding_strips_invalid_keeps_the_answer(kb, monkeypatch) -> None:
     """One valid + stray/invalid cites → the invalid ones are stripped and the answer is kept."""
     r = _ask_with_answerer_sources(monkeypatch, kb, ["methods/setup.md", "concept aliases", "methods/ghost.md"])
     assert r.verdict == Verdict.ANSWER and r.sources == ["methods/setup.md"]
+
+
+def test_a_template_is_named_only_if_there_is_one(kb, monkeypatch) -> None:
+    """Sources were checked and templates were not. A small model named `boring-deployment` and the logistics
+    facts, and a visitor who talks a model into it could have put any text or address there."""
+    named = ["boring-deployment", "https://evil.example", "facts/logistics.yaml", "templates/eval-item.md"]
+    r = _ask_with_answerer_sources(monkeypatch, kb, ["methods/setup.md"], templates=named)
+    assert r.verdict == Verdict.ANSWER and r.template_refs == ["templates/eval-item.md"]
 
 
 def test_grounding_keeps_all_valid_including_facts_form(kb, monkeypatch) -> None:

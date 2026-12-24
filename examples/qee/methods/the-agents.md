@@ -19,7 +19,7 @@ Librarian, Interviewer and Judge.
   before any model sees them. Then it routes the question to one lane — matching the question against
   each note's own keywords first, so a clear match picks the lane deterministically and the model only
   decides the routing when the notes are genuinely ambiguous.
-- **Answerer** — replies strictly from that lane's notes, cites them, stays under a hard word cap,
+- **Answerer** — replies strictly from that lane's notes, cites them, stays under a word cap,
   and returns one of `answer`, `decline` or `no_coverage`.
 - **Librarian** — distils external sources into delta-notes and drafts templates.
 - **Interviewer** — turns your spoken answers into draft notes you then sign.

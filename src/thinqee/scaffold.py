@@ -25,6 +25,8 @@ THINQEE_KB_PATH=./knowledge
 # --- Option A (recommended for forks): a local, keyless model -----------------------
 # Run any OpenAI-compatible server (Ollama, vLLM, LM Studio) and point AI_BASE_URL at it.
 # No account, no key, no data leaves your machine.
+# Ollama: `ollama pull mistral-small`, and as your notes grow, set the context length to 16384 or more in its app
+# or with `OLLAMA_CONTEXT_LENGTH=16384 ollama serve`. Its default is 4096 tokens on most machines.
 AI_BASE_URL=http://localhost:11434/v1
 AI_MODEL=mistral-small
 # AI_API_KEY=            # usually not needed for a local server

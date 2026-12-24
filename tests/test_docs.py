@@ -49,6 +49,13 @@ def test_every_link_to_a_file_of_the_engine_leads_there(texts) -> None:
             assert re.findall(r"(?<!main/)\bdocs/[\w-]+\.md|(?<!main/)\b(?:EMBEDDING|BRAND)\.md", text) == [], name
 
 
+@pytest.mark.parametrize("guide", ["README.md", ".env.example", "src/thinqee/scaffold.py"])
+def test_whoever_is_sent_to_ollama_hears_about_its_context_length(guide) -> None:
+    """Its default is 4096 tokens on most machines, and the demo needs more than twice that."""
+    text = (ROOT / guide).read_text(encoding="utf-8")
+    assert "localhost:11434" in text and "OLLAMA_CONTEXT_LENGTH" in text
+
+
 def test_every_setting_is_explained() -> None:
     """Nobody finds a variable that only the code knows, and one that does nothing costs an evening."""
     code = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "src").rglob("*.py"))

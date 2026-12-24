@@ -24,7 +24,7 @@ server. `thinqee doctor` tells you which settings cannot work.
 | `AI_REASONING_EFFORT` | the provider's | `none`, `low`, `medium` or `high`, as far as the model knows them. |
 | `AI_TEMPERATURE` | the provider's | A low value keeps an answer close to the notes. |
 | `AI_MAX_OUTPUT_TOKENS` | the provider's | Caps the length and with it the price of one answer. |
-| `AI_OUTPUT_MODE` | `tool` | `json_schema` for a server that cannot be forced to call a tool. Only with `AI_BASE_URL`. |
+| `AI_OUTPUT_MODE` | `tool` | `json_schema` for a server that cannot be forced to call a tool, or whose tool calls arrive garbled. Only with `AI_BASE_URL`. |
 | `AI_MODEL_FAST` | `AI_MODEL` | Sorts a question before it is answered. |
 | `AI_MODEL_JUDGE` | `AI_MODEL` | Grades the answers in `thinqee eval`. |
 | `AI_MODEL_INTERVIEWER` | `AI_MODEL` | Asks you about a gap and drafts the note. |

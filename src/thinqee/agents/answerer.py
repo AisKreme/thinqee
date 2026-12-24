@@ -70,19 +70,30 @@ def build_answerer(
     override_dir: str | None = None,
 ):
     """Construct the Answerer agent with the persona contract as its instructions."""
-    from pydantic_ai import Agent
+    from pydantic_ai import Agent, ModelRetry, RunContext
 
     contract = load_prompt_text("persona_contract", override_dir=override_dir)
-    # DEFAULT_WORD_CAP is the single source of truth: it fills the prompt's cap AND is the ceiling the
-    # Answer schema enforces (schemas.py). A per-call knob here would let the two drift apart silently.
+    # DEFAULT_WORD_CAP is the single source of truth: it fills the prompt's cap AND is what the reply is
+    # held to below. A per-call knob here would let the two drift apart silently.
     instructions = contract.format(persona=persona, guardrails=guardrails, word_cap=DEFAULT_WORD_CAP)
-    return Agent(
+    agent = Agent(
         model,
         output_type=Answer,
         instructions=instructions,
         name="answerer",
         retries=2,
     )
+
+    @agent.output_validator
+    def within_word_cap(ctx: RunContext, reply: Answer) -> Answer:
+        """Too long is sent back once. A model that cannot do better may then use twice the cap: a visitor is
+        better off with a long answer than with none. ``thinqee eval`` still counts it as a failure."""
+        words = len(reply.answer.split())
+        if words > DEFAULT_WORD_CAP * (2 if ctx.retry else 1):
+            raise ModelRetry(f"answer is {words} words; hard cap is {DEFAULT_WORD_CAP}. Tighten it.")
+        return reply
+
+    return agent
 
 
 def answer(

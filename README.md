@@ -26,6 +26,10 @@ One path, one default. The default model backend is a **local, keyless** OpenAI-
 (e.g. [Ollama](https://ollama.com)) — no account needed; a hosted provider is one `.env` line instead
 (`AI_MODEL=mistral:mistral-small-latest` + `AI_API_KEY=…`; OpenAI/Anthropic/Groq slugs work the same).
 
+With Ollama, run `ollama pull mistral-small` first (14 GB) and set the context length to 16384 or more, in the
+settings of the app or with `OLLAMA_CONTEXT_LENGTH=16384 ollama serve`. Its own default is 4096 tokens on most
+machines. That holds the examples from `thinqee init`, but neither the demo below nor a grown set of notes.
+
 ```bash
 pip install "thinqee[agents,api]"
 thinqee init ./my-persona --name YourName
@@ -91,7 +95,7 @@ flowchart LR
 
 - **Gatekeeper** screens prompt-injection / empty / oversize input *before* the model, then routes
   the question to a lane. **Answerer** replies strictly from that lane's signed notes, cite-or-abstain,
-  within a hard word cap, in the question's language.
+  within a word cap, in the question's language.
 - Repeat questions are cached (keyed to what the notes say), so the same question gets *smarter* with each
   signed note and never re-hits the model.
 - Nothing enters the knowledge base without the owner's signature — no auto-learned memory.

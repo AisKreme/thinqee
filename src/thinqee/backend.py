@@ -73,8 +73,12 @@ def build_model(settings: Settings) -> Model:
 
     if settings.is_custom_endpoint:
         base_url = settings.base_url.rstrip("/")  # type: ignore[union-attr]
-        # `max_tokens` is the name every compatible server knows; only OpenAI itself renamed it.
-        profile = OpenAIModelProfile(openai_chat_supports_max_completion_tokens=False)
+        # `max_tokens` is the name every compatible server knows; only OpenAI itself renamed it. And strict
+        # chat templates accept one system message, in front. Without the other two, every second try after
+        # a reply that did not fit ends in an error there.
+        profile = OpenAIModelProfile(openai_chat_supports_max_completion_tokens=False,
+                                     supports_inline_system_prompts=False,
+                                     openai_chat_supports_multiple_system_messages=False)
         if settings.output_mode == "json_schema":
             profile["default_structured_output_mode"] = "native"
             profile["supports_json_schema_output"] = True

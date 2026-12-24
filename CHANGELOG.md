@@ -10,7 +10,7 @@ and 1.0.0 waits on the first observed real-world fork.
 
 A release candidate. 0.10.0 follows once it has answered real visitors and the full eval gate has passed
 with the new default model. Until then the numbers in the README are those of 0.9, measured with
-the former one. Everything here was tested without a hosted model, against a stand-in.
+the former one. Everything here was tested against a stand-in and a small local model, not with a hosted one.
 
 0.9.2 was installed from scratch, put under load and attacked, and most of what follows is what that
 turned up.
@@ -203,9 +203,35 @@ workspace works, and visitors get answers from them. `thinqee mcp --owner` and `
 token would travel over `http://`. A knowledge base that gets too large is told so in words, no longer with the
 number of a planning note.
 
+A model that doesn't answer is explained in one sentence that names the setting to look at, in every command,
+in the console and in the server's log. A wrong key used to end in 450 lines of traceback.
+
 With an older Typer, such a traceback also printed the local variables, among them `AI_API_KEY`. If you
 have posted one anywhere, replace that key. No traceback shows local variables now, and the settings no
 longer print the key.
+
+### A small model on your own computer
+
+The README recommends one first, so all of this was tried with a small one (Qwen3.5 4B, in Ollama and in
+llama.cpp). It declined everything it has to decline, and it found these mistakes:
+
+- Ollama gives a model room for 4096 tokens on most machines. The demo needs more than twice that, so the
+  first question of a newcomer ended in an error about other settings. The guides name
+  `OLLAMA_CONTEXT_LENGTH` now, and so does the error.
+- Strict servers take one system message, at the beginning. After a reply that did not fit, the second try
+  brought another one along and was refused.
+- An answer of more than 90 words was sent back twice and then thrown away, although it was right. Now it is
+  sent back once, and a model that cannot do better may use up to twice as many. `thinqee eval` still counts
+  that as a failure.
+- `template_refs` names signed templates only. The sources have been checked since 0.9, the templates never.
+
+### What the gate measures
+
+`thinqee eval`, `diff` and `queue followup` sort the questions with `AI_MODEL_FAST` now, like the server. The
+gate graded refusals that visitors never got. Changing `AI_MODEL_FAST` also starts a fresh cache. One reply
+the model cannot get into the format fails that question and no longer the whole run. The numbers name the
+version and the models, a partial run doesn't replace them, and an eval set without questions to answer no
+longer claims 100%. `diff` asks once where both sides have the same notes.
 
 ### Mail that is really sent
 
@@ -227,14 +253,6 @@ tables scroll by themselves, no longer the whole page.
 
 The widget, the favicon and the studio wear the face of your persona, also when the server is started from
 another folder. A `faces.json` with a mistake used to take the widget away without a word. The log says why.
-A model that doesn't answer is explained in one sentence that names the setting to look at, in every command,
-in the console and in the server's log. A wrong key used to end in 450 lines of traceback.
-
-`thinqee eval`, `diff` and `queue followup` sort the questions with `AI_MODEL_FAST` now, like the server. The
-gate graded refusals that visitors never got. Changing `AI_MODEL_FAST` also starts a fresh cache. One reply
-the model cannot get into the format fails that question and no longer the whole run. The numbers name the
-version and the models, a partial run doesn't replace them, and an eval set without questions to answer no
-longer claims 100%. `diff` asks once where both sides have the same notes.
 
 `thinqee face preview` showed the engine's face, whatever was in your workspace. It shows yours, and names a
 port that is taken.
