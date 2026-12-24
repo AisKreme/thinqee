@@ -53,8 +53,9 @@ turned up.
 `EMBEDDING.md` described two ways to put the widget on a website, and on a page with another address than
 the thinqee server neither worked. The script loaded and then sent its questions to the page's own server.
 The iframe showed the owner's sign-in, because `/` has been the admin app since 0.9. The widget now asks the
-server its script came from, the guide covers other addresses and a strict Content-Security-Policy, and the
-studio exports the full address of the script. An entry in `THINQEE_ALLOWED_ORIGINS` may end in a slash.
+server its script came from, the guide covers other addresses, and the studio exports the full address of the
+script. A page with a strict Content-Security-Policy names your server in `script-src` and `connect-src` and
+does not have to allow inline styles. An entry in `THINQEE_ALLOWED_ORIGINS` may end in a slash.
 `thinqee init` explains the embedding in the README of the new workspace. `EMBEDDING.md` also says what React and
 Next.js need, tried in an app of its own.
 

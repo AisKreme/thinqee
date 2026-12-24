@@ -65,6 +65,22 @@ const QeeCore = (function () {
     }
   }
 
+  // Put a skin's markup into its shadow root. A page with a Content-Security-Policy refuses a <style>, but not a
+  // sheet a script has made, so nobody has to loosen theirs. Browsers older than March 2023 keep the <style>.
+  function fill(root, html) {
+    const box = document.createElement("template");
+    box.innerHTML = html;
+    if ("adoptedStyleSheets" in root) {
+      root.adoptedStyleSheets = [...box.content.querySelectorAll("style")].map((style) => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(style.textContent);
+        style.remove();
+        return sheet;
+      });
+    }
+    root.append(box.content);
+  }
+
   // EU AI Act Art. 50(2): what a model wrote says so to machines too, in the terms of schema.org. A person wrote
   // the other lines. `html` is the skin's, already escaped.
   function marked(d, html) {
@@ -157,5 +173,5 @@ const QeeCore = (function () {
     };
   }
 
-  return { protocol, mountFace, localize, marked, STATE_FOR_VERDICT };
+  return { protocol, mountFace, localize, fill, marked, STATE_FOR_VERDICT };
 })();

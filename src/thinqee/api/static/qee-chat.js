@@ -1,9 +1,9 @@
 /* qee-chat.js — the corner-chat skin as a Shadow-DOM custom element. Like the terminal skin it consumes
-   the shared core ONLY through the QeeCore interface (protocol + mountFace + localize + marked); the core
+   the shared core ONLY through the QeeCore interface (protocol + mountFace + localize + fill + marked); the core
    is never touched (the Q4.4 seam). All DOM is scoped to this.shadowRoot. The face block is injected
    between the markers below by `thinqee face build-widget` and reused twice (launcher + panel header). */
 (function () {
-  const { protocol, mountFace, localize, marked } = QeeCore;
+  const { protocol, mountFace, localize, fill, marked } = QeeCore;
   const PANEL_OFF = "translateY(12px) scale(.96)";   // the open/close morph's away-state (rise + slight scale)
 
   const CSS = `
@@ -266,7 +266,7 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 8px; overflo
       if (this._up) return;
       this._up = true;
       const root = this.attachShadow({ mode: "open" });
-      root.innerHTML = HTML;
+      fill(root, HTML);
       this._root = root;
       // language preference: an explicit `lang` attribute (host/studio) wins over the browser's
       // default, reduced to a 2-letter code. The actual language is chosen in _boot against the set

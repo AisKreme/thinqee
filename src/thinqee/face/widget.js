@@ -46,6 +46,19 @@ const QeeCore = (function () {
       if (text) el.tagName === "LABEL" ? el.textContent = text : el.setAttribute("aria-label", text);
     }
   }
+  function fill(root, html) {
+    const box = document.createElement("template");
+    box.innerHTML = html;
+    if ("adoptedStyleSheets" in root) {
+      root.adoptedStyleSheets = [...box.content.querySelectorAll("style")].map((style) => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(style.textContent);
+        style.remove();
+        return sheet;
+      });
+    }
+    root.append(box.content);
+  }
   function marked(d, html) {
     if (d.verdict !== "answer") return html;
     return '<div itemscope itemtype="https://schema.org/Answer"><link itemprop="digitalSourceType"'
@@ -119,10 +132,10 @@ const QeeCore = (function () {
       destroy() { running = false; clearTimeout(idleTimer); removeEventListener("pointermove", onMove); },
     };
   }
-  return { protocol, mountFace, localize, marked, STATE_FOR_VERDICT };
+  return { protocol, mountFace, localize, fill, marked, STATE_FOR_VERDICT };
 })();
 (function () {
-  const { protocol, mountFace, localize, marked } = QeeCore;
+  const { protocol, mountFace, localize, fill, marked } = QeeCore;
   const CSS = `
 :host {
   --qee-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -243,7 +256,7 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 6px; overflo
       if (this._up) return;
       this._up = true;
       const root = this.attachShadow({ mode: "open" });
-      root.innerHTML = HTML;
+      fill(root, HTML);
       this._root = root;
       this._langPref = (this.getAttribute("lang") || navigator.language || "en").toLowerCase().slice(0, 2);
       this._lang = this._langPref;
@@ -365,7 +378,7 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 6px; overflo
   if (!customElements.get("qee-terminal")) customElements.define("qee-terminal", QeeTerminal);
 })();
 (function () {
-  const { protocol, mountFace, localize, marked } = QeeCore;
+  const { protocol, mountFace, localize, fill, marked } = QeeCore;
   const PANEL_OFF = "translateY(12px) scale(.96)";   // the open/close morph's away-state (rise + slight scale)
   const CSS = `
 :host {
@@ -573,7 +586,7 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 8px; overflo
       if (this._up) return;
       this._up = true;
       const root = this.attachShadow({ mode: "open" });
-      root.innerHTML = HTML;
+      fill(root, HTML);
       this._root = root;
       this._langPref = (this.getAttribute("lang") || navigator.language || "en").toLowerCase().slice(0, 2);
       this._lang = this._langPref;

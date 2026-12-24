@@ -114,6 +114,19 @@ def test_the_widget_names_no_other_server() -> None:
         assert not re.findall(r"https?://(?!schema\.org/)[^\s\"'`)]+|\bimport\(", src), name
 
 
+def test_a_page_with_a_strict_policy_need_not_allow_inline_styles() -> None:
+    """A Content-Security-Policy refuses a <style> and a style attribute, in a shadow root as well. A sheet
+    made by a script is exempt."""
+    from thinqee.face.schema import load_faces
+    from thinqee.face.svg import render_widget_svg
+
+    assert "adoptedStyleSheets" in CORE
+    for name, skin in (("terminal", TERMINAL), ("chat", CHAT)):
+        assert "fill(root, HTML);" in skin and "root.innerHTML" not in skin, name
+        assert not re.findall(r"""\bstyle=["'$]|setAttribute\(["']style""", skin), name
+    assert "style=" not in render_widget_svg(load_faces())[0]
+
+
 def test_the_widget_asks_the_server_it_was_loaded_from() -> None:
     """Embedded on another site, a bare "/api/ask" asks that site's server, which knows nothing about it.
     Every address therefore starts from the bundle's own, and the bundle has to be a module for that."""

@@ -47,7 +47,8 @@ does, and nothing has to be allowed:
 ```
 
 **Your site sends a `Content-Security-Policy`?** Add your thinqee host to `script-src` and `connect-src`,
-and allow `'unsafe-inline'` in `style-src`. Without the last one the widget answers, but unstyled.
+nothing else. A browser older than March 2023 shows the widget unstyled then, unless `style-src` allows
+`'unsafe-inline'`.
 
 **Your site builder takes iframes but no scripts?** Put the widget on a small page of your own and frame
 that page. Never frame the instance itself: its `/` is the owner's sign-in, not a page for visitors.
