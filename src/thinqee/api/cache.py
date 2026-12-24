@@ -99,7 +99,7 @@ class Cache:
             cur = c.execute("DELETE FROM cache WHERE created_at < ?", (cutoff,))
             return cur.rowcount
 
-    # --- daily budget (uncached model calls/day) --------------------------------------
+    # --- daily budget (questions per day that reach the model) --------------------------
 
     def budget_count(self, *, day: str | None = None) -> int:
         day = day or date.today().isoformat()
@@ -107,11 +107,18 @@ class Cache:
             row = c.execute("SELECT count FROM budget WHERE day=?", (day,)).fetchone()
         return row[0] if row else 0
 
-    def budget_increment(self, *, day: str | None = None) -> None:
+    def budget_take(self, limit: int, *, day: str | None = None) -> bool:
+        """Take one of the day's ``limit`` questions; ``False`` when none is left.
+
+        Called before the model, not after it: a call that fails or times out has usually been paid
+        for as well. And a single statement, so parallel questions cannot both take the last one."""
+        if limit < 1:
+            return False
         day = day or date.today().isoformat()
         with self._conn() as c:
-            c.execute(
+            cur = c.execute(
                 "INSERT INTO budget (day, count) VALUES (?, 1) "
-                "ON CONFLICT(day) DO UPDATE SET count = count + 1",
-                (day,),
+                "ON CONFLICT(day) DO UPDATE SET count = count + 1 WHERE count < ?",
+                (day, limit),
             )
+            return cur.rowcount == 1

@@ -252,6 +252,10 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
             privacy_note=os.environ.get("THINQEE_PRIVACY_NOTE", DEFAULT_PRIVACY_NOTE),
         )
 
+    def _budget_spent(req: AskRequest) -> AskResponse:
+        return AskResponse(answer=voice.line("budget_exhausted", kb, lang=req.lang or "en"),
+                           verdict="budget", language=req.lang or "en", resolved_question=req.question)
+
     async def answer(req: AskRequest, caller: str) -> AskResponse:
         """One question from one caller, through every guard. `/api/ask` and the remote MCP tools both
         end here, so neither of them is a way around the rate limit or the budget."""
@@ -265,11 +269,14 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         # the cache both see real words. No history AND no context → the pre-QD1 path, byte-identical (no
         # threadpool hop, no model). With `context` the condense call is a deliberate, opt-in extra cost
         # (ADR-028). The resolver screens the raw follow-up first, so an injection never reaches the rewriter.
+        resolved, rewritten = req.question, False
+        paid = False  # a question takes its share of the daily budget once, before its first model call
         if req.history or req.context:
+            paid = cache.budget_take(daily_budget)
+            if not paid:
+                return _budget_spent(req)
             resolved, rewritten = await run_in_threadpool(
                 resolve_fn, req.question, req.history, req.mode, req.context)
-        else:
-            resolved, rewritten = req.question, False
 
         def _fin(resp: AskResponse) -> AskResponse:
             # rewritten/resolved_question are request-scoped — stamped onto every response (cache hit or
@@ -294,11 +301,9 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
             again = _lookup(resolved, req.mode, req.page, req.context)
             if again is not None:
                 return _fin(AskResponse(**again, cached=True))
-            if cache.budget_count() >= daily_budget:
-                return _fin(AskResponse(answer=voice.line("budget_exhausted", kb, lang=req.lang or "en"),
-                                        verdict="budget", language=req.lang or "en"))
+            if not paid and not cache.budget_take(daily_budget):
+                return _budget_spent(req)
             result = await run_in_threadpool(app.state.ask_fn, resolved, req.mode, req.page)
-            cache.budget_increment()
             payload = _result_to_payload(result, kb=kb, base_url=base_url)
             if payload["verdict"] in ("decline", "no_coverage"):
                 # Log the RESOLVED question so the owner sees a real gap ("why not X?"), not a bare "why?".

@@ -12,6 +12,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 GATE = {"lane": "craft", "verdict": "answer", "decline_reason": None}
+STANDALONE = {"question": "Why do you timebox retros?"}
 ANSWER = {"answer": "I timebox retros.", "verdict": "answer", "sources": ["methods/setup.md"],
           "language": "en", "template_refs": []}
 
@@ -61,17 +62,23 @@ class ModelServer:
         self._server.server_close()
 
 
+def _reply(schema: dict) -> dict:
+    """What each agent asks for is told apart by the fields it wants back."""
+    fields = schema["properties"]
+    return GATE if "lane" in fields else STANDALONE if "question" in fields else ANSWER
+
+
 def _completion(body: dict) -> dict:
     """The reply in the shape the caller asked for: a tool call, or text that follows a JSON schema."""
     if body.get("tools"):
         function = body["tools"][0]["function"]
-        reply = GATE if '"lane"' in json.dumps(function["parameters"]) else ANSWER
+        reply = _reply(function["parameters"])
         message = {"role": "assistant", "content": None, "tool_calls": [
             {"id": "call-1", "type": "function",
              "function": {"name": function["name"], "arguments": json.dumps(reply)}}]}
         finish = "tool_calls"
     else:
-        reply = GATE if '"lane"' in json.dumps(body["response_format"]) else ANSWER
+        reply = _reply(body["response_format"]["json_schema"]["schema"])
         message, finish = {"role": "assistant", "content": json.dumps(reply)}, "stop"
     return {"id": "x", "object": "chat.completion", "created": 1, "model": body["model"],
             "choices": [{"index": 0, "finish_reason": finish, "message": message}],

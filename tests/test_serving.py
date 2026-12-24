@@ -14,6 +14,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
 from model_server import ANSWER, ModelServer
 from thinqee.api.app import create_app
@@ -86,3 +87,29 @@ def test_a_question_contacts_nothing_but_the_configured_model(tmp_path, model) -
     assert ANSWER["answer"] in run.stdout, run.stderr
     assert run.stderr == ""
     assert not (tmp_path / "cache").exists()
+
+
+# --- the daily budget -------------------------------------------------------------------------
+
+
+def test_parallel_questions_cannot_overspend_the_budget(serve, model) -> None:
+    model.delay = 0.05
+    app = serve(THINQEE_DAILY_BUDGET=3)
+    replies = ask_all(app, [f"How do you run retro number {i}?" for i in range(10)], at_once=10)
+    assert Counter(r["verdict"] for r in replies) == {"answer": 3, "budget": 7}
+
+
+def test_a_follow_up_needs_budget_before_the_model_rewrites_it(serve, model) -> None:
+    """Making sense of "why?" is a model call of its own, so it has to be covered as well."""
+    client = TestClient(serve(THINQEE_DAILY_BUDGET=0))
+    follow_up = {"question": "Why?", "history": [{"q": "Do you timebox retros?", "a": "Yes."}]}
+    for body in (follow_up, {"question": "Why?", "context": "the retro page"}):
+        assert client.post("/api/ask", json=body).json()["verdict"] == "budget"
+    assert model.requests == []
+
+
+def test_a_follow_up_costs_one_question_not_two(serve) -> None:
+    client = TestClient(serve(THINQEE_DAILY_BUDGET=1))
+    follow_up = {"question": "Why?", "history": [{"q": "Do you timebox retros?", "a": "Yes."}]}
+    assert client.post("/api/ask", json=follow_up).json()["verdict"] == "answer"
+    assert client.post("/api/ask", json={"question": "Anything else?"}).json()["verdict"] == "budget"
