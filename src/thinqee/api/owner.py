@@ -26,7 +26,8 @@ import os
 import secrets
 from typing import TYPE_CHECKING, Optional
 
-from thinqee.api.caller import trusted_proxies
+from thinqee.api.caller import caller, trusted_proxies
+from thinqee.config import ConfigError
 
 if TYPE_CHECKING:
     from thinqee.config import Settings
@@ -38,6 +39,15 @@ if TYPE_CHECKING:
 def owner_token() -> str:
     """The configured owner token, or ``""`` when the console is switched off entirely."""
     return os.environ.get("THINQEE_OWNER_TOKEN", "").strip()
+
+
+def check_owner_token() -> None:
+    """Refuse a token that locks out the owner or nobody. It travels in a header and in a cookie, which take
+    plain ASCII. And it is the only lock there is, so its length is what keeps everybody else out."""
+    token = owner_token()
+    if token and (len(token) < 32 or not token.isascii()):
+        raise ConfigError("THINQEE_OWNER_TOKEN needs at least 32 random characters, all of them plain ASCII. "
+                          "Make one with: openssl rand -hex 32")
 
 
 def _is_token(offered: str) -> bool:
@@ -147,16 +157,15 @@ def build_owner_router(settings: "Settings", kb, queue, *, gap_fn=None, draft_fn
     gap = gap_fn or _default_gap
     draft = draft_fn or _default_draft
 
-    # A wrong token is cheap to retry, so throttle it: 5/min per IP turns a brute-force into a
-    # thousand-year wait, and it is the same bucket implementation the public endpoint already uses.
+    # Whoever keeps guessing hears no more than "too many". What makes guessing hopeless is the length of
+    # the token; the right one always gets in, so nobody can lock the owner out with wrong ones.
     guard = RateLimiter(rate_per_min=5, burst=5)
 
     def require_owner(request: Request, response: Response) -> None:
         response.headers["Cache-Control"] = "no-store"  # queue text must never sit in a proxy cache
-        ip = request.client.host if request.client else "unknown"
         # Bearer (curl/tests/MCP proxy) OR the browser's session cookie (Q14) — see `authenticated`.
         if not authenticated(request):
-            if not guard.allow(ip):
+            if not guard.allow(caller(request)):
                 raise HTTPException(status_code=429, detail="Too many attempts.")
             raise HTTPException(status_code=401, detail="Bad or missing owner token.")
 
@@ -167,9 +176,8 @@ def build_owner_router(settings: "Settings", kb, queue, *, gap_fn=None, draft_fn
     @auth_router.post("/login")
     def login(body: _LoginRequest, request: Request, response: Response) -> dict:
         response.headers["Cache-Control"] = "no-store"
-        ip = request.client.host if request.client else "unknown"
         if not _is_token(body.token.strip()):
-            if not guard.allow(ip):
+            if not guard.allow(caller(request)):
                 raise HTTPException(status_code=429, detail="Too many attempts.")
             raise HTTPException(status_code=401, detail="Bad owner token.")
         # The env token IS the cookie value; HttpOnly keeps it out of JS. Session cookie (no max_age).

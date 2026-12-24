@@ -496,6 +496,11 @@ def test_doctor_nudges_privacy_note_when_owner_token_set() -> None:
     assert "THINQEE_PRIVACY_NOTE is empty" not in no_token.output
 
 
+def test_doctor_names_an_owner_token_the_server_would_refuse() -> None:
+    r = runner.invoke(app, ["doctor", "--kb", "examples/qee"], env={**READY, "THINQEE_OWNER_TOKEN": "hunter2"})
+    assert r.exit_code == 1 and "32" in r.output and "hunter2" not in r.output
+
+
 # --- digest --period actually scopes to the week (was a label-only no-op) ----------------------
 
 def test_digest_scopes_queue_to_the_current_week(tmp_path) -> None:

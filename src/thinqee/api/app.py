@@ -365,15 +365,6 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         resp.headers.setdefault("Referrer-Policy", "no-referrer")
         return resp
 
-    frame_ancestors = " ".join(origins) if origins else "'self'"
-    _csp = (
-        "default-src 'self'; "
-        "script-src 'self' 'unsafe-inline'; "
-        "style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; "
-        "frame-src 'self'; "  # the studio previews the widget in a same-origin srcdoc iframe
-        f"frame-ancestors {frame_ancestors}"
-    )
-
     # Assemble the served widget bundle (qee-core + <qee-terminal> + the face block from the resolved
     # faces.json) ONCE at startup — same builder as `thinqee face build-widget`, no second SVG path.
     # A face/bundle problem never breaks the API: /widget.js just goes unavailable.
@@ -418,24 +409,20 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     # The door (Q23, ADR-022): the instance is the admin interface, so `/` is where the owner signs
     # in. Three cases, none of which ever carries KB content or the token: no token configured → the
     # setup page; token but not signed in → the login page; signed in → straight to the console.
-    from thinqee.api.owner import authenticated, owner_token
-    from thinqee.api.pages import CONSOLE_PAGE_HTML, login_page, setup_page
+    from thinqee.api.owner import authenticated, check_owner_token, owner_token
+    from thinqee.api.pages import CONSOLE_PAGE_HTML, login_page, page_headers, setup_page
 
-    if not owner_token().isascii():
-        raise ConfigError("THINQEE_OWNER_TOKEN travels in a header and a cookie, so it can only contain plain "
-                          "ASCII characters. Make one with: openssl rand -base64 32")
+    check_owner_token()
     _login_page = login_page(settings.persona_name)
     _setup_page = setup_page(settings.persona_name)
 
     @app.get("/", response_class=HTMLResponse)
     def door(request: Request):
         if not owner_token():
-            return HTMLResponse(_setup_page, headers={"Content-Security-Policy": _csp,
-                                                      "Cache-Control": "no-store"})
+            return HTMLResponse(_setup_page, headers=page_headers(_setup_page))
         if authenticated(request):
             return RedirectResponse("/console", status_code=303)
-        return HTMLResponse(_login_page, headers={"Content-Security-Policy": _csp,
-                                                  "Cache-Control": "no-store"})
+        return HTMLResponse(_login_page, headers=page_headers(_login_page))
 
     # The owner console. Only registered when a token is configured, so it 404s on a deployment that
     # never opted in ("off = invisible"). Gated server-side: without the login cookie the browser is
@@ -445,8 +432,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         def console(request: Request):
             if not authenticated(request):
                 return RedirectResponse("/", status_code=303)
-            return HTMLResponse(CONSOLE_PAGE_HTML,
-                                headers={"Content-Security-Policy": _csp, "Cache-Control": "no-store"})
+            return HTMLResponse(CONSOLE_PAGE_HTML, headers=page_headers(CONSOLE_PAGE_HTML))
 
     @app.get("/site-chips.json")
     def site_chips() -> Response:
@@ -463,7 +449,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
             if owner_token() and not authenticated(request):
                 return RedirectResponse("/", status_code=303)
             # Same page as the offline `thinqee face preview` studio — real endpoints answer here.
-            return HTMLResponse(_studio, headers={"Content-Security-Policy": _csp})
+            return HTMLResponse(_studio, headers=page_headers(_studio, previews=True))
 
         @app.get("/qee-face-designer.js")
         def face_designer_js() -> Response:
@@ -483,9 +469,8 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         def widget_js(request: Request) -> Response:
             if request.headers.get("if-none-match") == _etag:
                 return Response(status_code=304)
-            return Response(_bundle, media_type="text/javascript", headers={
-                "Content-Security-Policy": _csp, "ETag": _etag, "Cache-Control": "no-cache",
-            })
+            return Response(_bundle, media_type="text/javascript",
+                            headers={"ETag": _etag, "Cache-Control": "no-cache"})
 
         @app.get("/favicon.svg")
         def favicon() -> Response:

@@ -103,6 +103,8 @@ def run_doctor(kb_path: str | Path | None = None) -> int:
     _check_data_dir(r, settings)
     _check_owner_mcp(r)
 
+    _check_owner_token(r)
+
     # A public deployment (owner token set) with no visible privacy notice — a nudge, not a gate (Q22).
     if os.environ.get("THINQEE_OWNER_TOKEN") and not os.environ.get("THINQEE_PRIVACY_NOTE"):
         r.line(_WARN, "privacy",
@@ -202,6 +204,17 @@ def _check_face(r: _Report, settings) -> None:
         r.line(_OK, "face", f"{char} ← {path}")
     except Exception as exc:  # noqa: BLE001 — a bad faces.json is a ✗, not a traceback
         r.line(_FAIL, "face", str(exc))
+
+
+def _check_owner_token(r: _Report) -> None:
+    """`serve` refuses to start with a token like this. In a container that is an endless restart."""
+    from thinqee.api.owner import check_owner_token
+    from thinqee.config import ConfigError
+
+    try:
+        check_owner_token()
+    except ConfigError as exc:
+        r.line(_FAIL, "owner token", str(exc))
 
 
 def _check_owner_mcp(r: _Report) -> None:
