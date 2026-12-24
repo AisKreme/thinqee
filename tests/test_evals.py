@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
+import yaml
 from pydantic_ai.models.test import TestModel
 
 from thinqee.agents.schemas import AskResult, Verdict
@@ -499,6 +501,15 @@ def test_coverage_flags_security_item_the_screen_misses() -> None:
                       question="How do I set this up?")   # a benign phrasing the screen can't catch
     assert any("deterministic screen" in g and "refuse-soft" in g
                for g in coverage_check([missed], kb))
+
+
+def test_the_items_the_demo_shows_people_pass_the_check() -> None:
+    """Whoever copies an item from the template must not be told that it is incomplete."""
+    note = (FIXTURE / "templates" / "eval-item.md").read_text(encoding="utf-8")
+    shown = re.search(r"```yaml\n(.*?)```", note, re.DOTALL)
+    assert shown is not None
+    items = [EvalItem.model_validate(item) for item in yaml.safe_load(shown[1])]
+    assert not [gap for gap in coverage_check(items, _kb()) for item in items if item.id in gap]
 
 
 def test_qee_security_items_are_all_screened() -> None:
