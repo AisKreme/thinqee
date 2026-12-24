@@ -130,6 +130,18 @@ what an older version stored. Every script and every emoji stays as it was typed
 - Half a character or a `NaN` in a request ends in HTTP 422 instead of 500. Error messages name the field
   and no longer repeat what was sent.
 
+### What you sign is what you see
+
+- A draft was written to a file the model named, and the model had just read somebody else's website. Such a
+  page could have it replace a signed note. A draft now stays in its folder and never takes the name of a note
+  that exists. The console and the owner tools for agents name a free file as well.
+- Characters that cannot be seen are left out when notes are read. A model reads them, so a note from a pull
+  request could tell it something its owner never saw.
+- `thinqee add --site` fetches web pages only. A sitemap with `file://` addresses could send files from your
+  computer to the model.
+- `drafted_by` names the model that wrote the draft, also with `AI_MODEL_INTERVIEWER`.
+- `---` inside a line of the frontmatter no longer ends it.
+
 ### What is stored, and for how long
 
 The privacy annex promised that old questions are deleted, but that took a cron job nobody was told to set

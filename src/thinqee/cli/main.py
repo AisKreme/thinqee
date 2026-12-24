@@ -385,7 +385,13 @@ def _fast_model_or(settings, model):
     return model if fast_settings is settings else _load_model_or_exit(fast_settings)
 
 
-def _write_draft_or_reject(target: Path, content: str, *, yes: bool, kind: str) -> Path | None:
+def _write_draft_or_reject(kb_path: Path, folder: str, topic: str, content: str, *,
+                           yes: bool, kind: str) -> Path | None:
+    from thinqee.kb.models import draft_path
+    from thinqee.text import printable
+
+    target = kb_path / draft_path(kb_path, folder, topic)
+    content = printable(content)  # the owner signs what is on the screen, so nothing else may be in it
     console.print(Panel(escape(content), title=f"draft · {kind} · {target.name}", subtitle="[dim]unsigned[/dim]"))
     if not yes and not typer.confirm("Write this draft (still unsigned)?", default=True):
         console.print("[yellow]Rejected — nothing written.[/yellow]")
@@ -394,7 +400,7 @@ def _write_draft_or_reject(target: Path, content: str, *, yes: bool, kind: str) 
     target.write_text(content, encoding="utf-8")
     console.print(
         Panel.fit(
-            f"Wrote [cyan]{target}[/cyan] (signed: false).\n"
+            f"Wrote [cyan]{escape(str(target))}[/cyan] (signed: false).\n"
             "Review it, set [bold]signed: true[/bold] when you'd defend every line, then commit.",
             title="draft saved",
         )
@@ -410,16 +416,16 @@ def _distill_one(source: str, notes: str | None, settings, kb, model, *, yes: bo
     try:
         text, provenance, kind = fetch_source(source, notes=notes)
     except Exception as exc:  # network / file / parse errors
-        err_console.print(f"[yellow]Could not fetch {source}:[/yellow] {escape(str(exc))}")
+        err_console.print(f"[yellow]Could not fetch {escape(source)}:[/yellow] {escape(str(exc))}")
         return "skipped"
     if text is None and kind != "book":
-        err_console.print(f"[yellow]No extractable text ({kind}, possibly scanned) — skipped {source}.[/yellow]")
+        err_console.print(f"[yellow]No extractable text ({kind}, possibly scanned) — "
+                          f"skipped {escape(source)}.[/yellow]")
         return "skipped"
 
     draft = distill(text, provenance, kb, model, override_dir=settings.prompts_dir)
-    written = _write_draft_or_reject(
-        settings.kb_path / "sources" / f"{draft.topic}.md", to_source_note(draft), yes=yes, kind="source"
-    )
+    written = _write_draft_or_reject(settings.kb_path, "sources", draft.topic, to_source_note(draft),
+                                     yes=yes, kind="source")
     return "written" if written is not None else "rejected"
 
 
@@ -467,15 +473,14 @@ def _site_distill_one(url: str, settings, model, *, yes: bool) -> str:
     try:
         text, _prov = fetch_url(url)
     except Exception as exc:  # network / parse errors
-        err_console.print(f"[yellow]Could not fetch {url}:[/yellow] {escape(str(exc))}")
+        err_console.print(f"[yellow]Could not fetch {escape(url)}:[/yellow] {escape(str(exc))}")
         return "skipped"
     if not text:
-        err_console.print(f"[yellow]No extractable text — skipped {url}.[/yellow]")
+        err_console.print(f"[yellow]No extractable text — skipped {escape(url)}.[/yellow]")
         return "skipped"
     draft = site_distill(text, url, model, override_dir=settings.prompts_dir)
-    written = _write_draft_or_reject(
-        settings.kb_path / "site" / f"{draft.topic}.md", to_site_note(draft), yes=yes, kind="site"
-    )
+    written = _write_draft_or_reject(settings.kb_path, "site", draft.topic, to_site_note(draft),
+                                     yes=yes, kind="site")
     return "written" if written is not None else "rejected"
 
 
@@ -504,7 +509,7 @@ def add(
         try:
             urls = fetch_sitemap(site) if is_sitemap else [site]
         except Exception as exc:
-            err_console.print(f"[bold red]Could not read {site}:[/bold red] {escape(str(exc))}")
+            err_console.print(f"[bold red]Could not read {escape(site)}:[/bold red] {escape(str(exc))}")
             raise typer.Exit(code=1)
         if not urls:
             err_console.print("[yellow]No page URLs found.[/yellow]")
@@ -541,7 +546,7 @@ def synthesize(
     override_dir = settings.prompts_dir
     draft = run_synthesize(list(concepts), kb, model, override_dir=override_dir)
     note = to_template_note(draft)
-    _write_draft_or_reject(settings.kb_path / "templates" / f"{draft.topic}.md", note, yes=yes, kind="template")
+    _write_draft_or_reject(settings.kb_path, "templates", draft.topic, note, yes=yes, kind="template")
 
 
 @app.command(rich_help_panel=_START)
@@ -716,8 +721,8 @@ def _gap_to_note(settings, kb, model, question: str, *, yes: bool) -> Path | Non
     if sub is None:
         err_console.print("[yellow]This is a logistics fact — add it to logistics.yaml by hand.[/yellow]")
         return None
-    return _write_draft_or_reject(settings.kb_path / sub / f"{draft.topic}.md",
-                                  to_note(draft, drafted_by=f"ai:{settings.model_id}"),
+    return _write_draft_or_reject(settings.kb_path, sub, draft.topic,
+                                  to_note(draft, drafted_by=f"ai:{settings.for_interviewer().model_id}"),
                                   yes=yes, kind=draft.type)
 
 

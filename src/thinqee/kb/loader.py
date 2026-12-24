@@ -18,6 +18,7 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from thinqee.kb.models import Lane, Note, NoteFrontmatter
+from thinqee.text import printable
 
 # persona.md and guardrails.md are always-on *core* context (voice spec + decline lines),
 # not lane-scoped notes — they carry no NoteType, so they are loaded raw.
@@ -39,7 +40,7 @@ VOICE_FILE = "voice.yaml"
 # thinqee/lang.py; its regexes are validated at load so a bad pattern is caught here, not at runtime.
 LANGUAGES_FILE = "languages.yaml"
 
-_FRONTMATTER_FENCE = "---"
+_FRONTMATTER_FENCE = re.compile(r"^---[ \t]*$", re.MULTILINE)
 
 
 # `thinqee init` marks with this what only the owner can fill in.
@@ -66,9 +67,12 @@ def _filled_in(value: Any) -> Any:
 
 
 def _read(path: Path, label: str, errors: list[str]) -> str:
-    """The text of one file. ``-sig``: some Windows editors put a byte order mark in front of UTF-8."""
+    """The text of one file. ``-sig``: some Windows editors put a byte order mark in front of UTF-8.
+
+    Characters nobody can see are left out. A model reads them, so a note could tell it something its
+    owner never saw and never signed."""
     try:
-        return path.read_text(encoding="utf-8-sig")
+        return printable(path.read_text(encoding="utf-8-sig"))
     except UnicodeDecodeError:
         errors.append(f"{label}: is not saved as UTF-8")
         return ""
@@ -161,11 +165,10 @@ class KnowledgeBase(BaseModel):
 
 def _split_frontmatter(text: str) -> tuple[dict, str]:
     """Return (frontmatter_dict, body). Raises ValueError when no frontmatter fence exists."""
-    stripped = text.lstrip()
-    if not stripped.startswith(_FRONTMATTER_FENCE):
+    # Split on the fence, a line of its own: ['', <yaml>, <body...>]
+    parts = _FRONTMATTER_FENCE.split(text.lstrip(), 2)
+    if parts[0] or len(parts) == 1:
         raise ValueError("missing frontmatter block (file must start with a '---' fence)")
-    # Split on the fence: ['', <yaml>, <body...>]
-    parts = stripped.split(_FRONTMATTER_FENCE, 2)
     if len(parts) < 3:
         raise ValueError("unterminated frontmatter block (no closing '---')")
     raw_yaml, body = parts[1], parts[2]
@@ -195,7 +198,8 @@ def _parse_note(path: Path, rel: str, *, strict: bool, errors: list[str]) -> Not
         return None
 
     if strict and not fm.signed:
-        errors.append(f"{rel}: signed: false — unsigned content may not ship on main (axiom 1)")
+        errors.append(f"{rel}: signed: false — only signed notes are served. Set `signed: true` once you "
+                      "stand by every line.")
         return None
 
     return Note(path=rel, frontmatter=fm, body=body)

@@ -48,13 +48,20 @@ def _strip_html(raw: str) -> tuple[str, str | None]:
 _MAX_FETCH_BYTES = 8_000_000
 
 
-def fetch_url(url: str, *, timeout: float = 20.0) -> tuple[str | None, Provenance]:
-    """Fetch a URL and extract its main text. Never writes the raw page to disk."""
+def _download(url: str, timeout: float) -> tuple[bytes, str]:
+    """What is at ``url`` and its charset. Python would open ``file://`` just as well, and a sitemap
+    written by somebody else could then name a file of the owner."""
+    if not url.lower().startswith(("http://", "https://")):
+        raise ValueError(f"only http and https addresses are fetched, not {url!r}")
     req = urllib.request.Request(url, headers={"User-Agent": "thinqee-ingest/0.1"})
     with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:  # noqa: S310
-        charset = resp.headers.get_content_charset() or "utf-8"
-        raw = resp.read(_MAX_FETCH_BYTES).decode(charset, errors="replace")
-    text, title = _strip_html(raw)
+        return resp.read(_MAX_FETCH_BYTES), resp.headers.get_content_charset() or "utf-8"
+
+
+def fetch_url(url: str, *, timeout: float = 20.0) -> tuple[str | None, Provenance]:
+    """Fetch a URL and extract its main text. Never writes the raw page to disk."""
+    raw, charset = _download(url, timeout)
+    text, title = _strip_html(raw.decode(charset, errors="replace"))
     return (text or None), Provenance(title=title or url, url=url)
 
 
@@ -90,9 +97,7 @@ def _sitemap_locs(url: str, *, timeout: float = 20.0) -> list[str]:
             "Sitemap ingestion needs the [ingest] extra: pip install 'thinqee[ingest]'"
         ) from exc
 
-    req = urllib.request.Request(url, headers={"User-Agent": "thinqee-ingest/0.1"})
-    with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:  # noqa: S310
-        raw = resp.read(_MAX_FETCH_BYTES)
+    raw, _charset = _download(url, timeout)
     root = fromstring(raw)
     return [el.text.strip() for el in root.iter() if el.tag.endswith("loc") and el.text]
 

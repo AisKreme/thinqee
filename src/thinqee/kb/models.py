@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from datetime import date
 from enum import Enum
+from pathlib import Path
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -14,6 +15,14 @@ def frontmatter_block(data: dict) -> str:
     """Render a ``---`` YAML frontmatter block, dropping empty values. Shared by the note writers."""
     clean = {k: v for k, v in data.items() if v not in (None, [], "")}
     return "---\n" + yaml.safe_dump(clean, sort_keys=False, allow_unicode=True) + "---\n"
+
+
+def draft_path(kb_path: Path, folder: str, topic: str) -> str:
+    """Where a draft goes, relative to the knowledge base. Never where there already is a note."""
+    name, number = f"{folder}/{topic}.md", 2
+    while (kb_path / name).exists():
+        name, number = f"{folder}/{topic}-{number}.md", number + 1
+    return name
 
 
 class NoteType(str, Enum):

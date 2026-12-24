@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, field_validator
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel, Field, field_validator
 
 from thinqee.kb.models import Lane, Provenance
 from thinqee.text import VisitorText
@@ -101,10 +103,19 @@ class AskResult(BaseModel):
     cached: bool = False
 
 
+def _slugify(text: str) -> str:
+    slug = "".join(c if c.isalnum() else "-" for c in text.lower())
+    return "-".join(filter(None, slug.split("-")))[:60] or "untitled"
+
+
+# The topic becomes the name of a file, and the model that chose it has read somebody else's website.
+Topic = Annotated[str, AfterValidator(_slugify)]
+
+
 class SourceDraft(BaseModel):
     """Librarian distill output — the *delta*, never a summary (principle 5)."""
 
-    topic: str = Field(description="short kebab-case topic slug")
+    topic: Topic = Field(description="short kebab-case topic slug")
     takeaways: str = Field(description="what THIS persona would take from the source; not a summary")
     differ_questions: list[str] = Field(
         description="pointed questions to the owner about where they differ, referencing their notes"
@@ -118,7 +129,7 @@ class SourceDraft(BaseModel):
 class SiteDraft(BaseModel):
     """Librarian site-distill output — a factual summary of one of the owner's OWN pages (Q4.2)."""
 
-    topic: str = Field(description="short kebab-case topic slug for the page")
+    topic: Topic = Field(description="short kebab-case topic slug for the page")
     title: str = Field(description="human-readable page title")
     page_path: str = Field(description="site-relative path, e.g. /pricing")
     summary: str = Field(description="factual, list-friendly summary of what the page is / offers")
@@ -127,7 +138,7 @@ class SiteDraft(BaseModel):
 class TemplateDraft(BaseModel):
     """Librarian synthesize output — an original artifact in the owner's format (never a canvas)."""
 
-    topic: str = Field(description="short kebab-case topic slug")
+    topic: Topic = Field(description="short kebab-case topic slug")
     concept: str
     known_as: list[str] = Field(default_factory=list)
     template_markdown: str = Field(description="list-based, plain-language; Mermaid if visual")
@@ -156,7 +167,7 @@ class GapQuestions(BaseModel):
 class GapDraft(BaseModel):
     """Interviewer output — a first-person note drafted from the owner's answers. Always unsigned."""
 
-    topic: str = Field(description="short kebab-case topic slug")
+    topic: Topic = Field(description="short kebab-case topic slug")
     type: str = Field(description="method | value | position | logistics | source")
     body: str = Field(description="the note body, first person, in the owner's words")
     concept: str | None = None

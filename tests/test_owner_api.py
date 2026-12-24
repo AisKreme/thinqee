@@ -340,6 +340,16 @@ def _fake_draft(question, transcript):
     return GapDraft(topic="voice-input", type="method", body="I don't support voice yet; typed only.")
 
 
+def test_a_downloaded_draft_is_not_named_like_an_existing_note(monkeypatch, tmp_path, kb) -> None:
+    from thinqee.agents.schemas import GapDraft
+
+    client, _ = _router_client(monkeypatch, tmp_path, kb, gap_fn=_fake_gap,
+                               draft_fn=lambda *_: GapDraft(topic="Setup", type="method", body="x"))
+    assert (Path("examples/qee/methods/setup.md")).is_file()
+    draft = client.post("/api/owner/interview/draft", headers=_auth(), json={"question": "x", "answers": []})
+    assert draft.json()["filename"] == "methods/setup-2.md"
+
+
 def _tree_fingerprint(root: Path) -> dict:
     import hashlib
     return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()

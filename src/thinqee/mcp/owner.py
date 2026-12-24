@@ -142,6 +142,7 @@ class LocalOwnerBackend:
 
     def draft_note(self, question: str, answers: list[dict]) -> dict:
         from thinqee.agents.interviewer import draft_from_gap, note_dir_for, to_note
+        from thinqee.kb.models import draft_path
 
         transcript = [f"Q: {a['q']}\nA: {a['a']}" for a in answers]
         d = draft_from_gap(question, transcript, self._kb, self._model(self._settings.for_interviewer()),
@@ -152,7 +153,7 @@ class LocalOwnerBackend:
             return {"type": d.type, "topic": d.topic, "dir": None,
                     "hint": "add to logistics.yaml by hand", "content": content}
         return {"type": d.type, "topic": d.topic, "dir": sub,
-                "filename": f"{sub}/{d.topic}.md", "content": content}
+                "filename": draft_path(self._settings.kb_path, sub, d.topic), "content": content}
 
     def promote_snippet(self, item_id: int, expected: str) -> dict:
         from thinqee.evals.dataset import EXPECTED

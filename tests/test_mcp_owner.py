@@ -158,6 +158,15 @@ def test_draft_note_returns_content_and_never_writes(monkeypatch, tmp_path) -> N
     assert _fingerprint(FIXTURE) == before           # the KB is byte-identical over the MCP path
 
 
+def test_draft_note_never_names_an_existing_note(monkeypatch, tmp_path) -> None:
+    """An agent writes the file it is told to. That must not be a note the owner has signed."""
+    note = next(FIXTURE.glob("methods/*.md")).stem
+    be = _local_with_fake_draft(monkeypatch, tmp_path, topic=f"../methods/{note}")
+    assert be.draft_note("x?", [])["filename"] == f"methods/methods-{note}.md"
+    be = _local_with_fake_draft(monkeypatch, tmp_path, topic=note)
+    assert be.draft_note("x?", [])["filename"] == f"methods/{note}-2.md"
+
+
 def test_logistics_draft_returns_hint_not_file(monkeypatch, tmp_path) -> None:
     be = _local_with_fake_draft(monkeypatch, tmp_path, note_type="logistics", topic="pricing")
     d = be.draft_note("what does it cost?", [])

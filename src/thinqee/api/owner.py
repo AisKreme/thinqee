@@ -258,6 +258,7 @@ def build_owner_router(settings: "Settings", kb, queue, *, gap_fn=None, draft_fn
         except Exception as exc:  # noqa: BLE001
             raise _model_unavailable(exc)
         from thinqee.agents.interviewer import note_dir_for, to_note
+        from thinqee.kb.models import draft_path
 
         # signed: false is hard-coded in to_note — the browser cannot sign. drafted_by records that the
         # server's model produced the draft (Q18); it survives the human's later sign-off. It names the
@@ -268,7 +269,7 @@ def build_owner_router(settings: "Settings", kb, queue, *, gap_fn=None, draft_fn
             return {"type": d.type, "topic": d.topic, "dir": None,
                     "hint": "add to logistics.yaml by hand", "content": content}
         return {"type": d.type, "topic": d.topic, "dir": sub,
-                "filename": f"{sub}/{d.topic}.md", "content": content}
+                "filename": draft_path(settings.kb_path, sub, d.topic), "content": content}
 
     @router.post("/queue/{item_id}/resolve")
     def queue_resolve(item_id: int, body: _ResolveRequest) -> dict:

@@ -743,6 +743,71 @@ def test_eval_explains_a_broken_eval_set(workspace, content, problem) -> None:
     assert "questions.md" in r.output and problem in r.output
 
 
+# --- a draft is somebody else's text until the owner signs it -----------------------------------
+
+@pytest.fixture
+def drafting(workspace, monkeypatch):
+    """A model that drafts what a hostile website might have talked it into."""
+    from pydantic_ai.models.test import TestModel
+
+    from thinqee.kb.models import Provenance
+
+    monkeypatch.setattr("thinqee.ingest.fetch_source",
+                        lambda source, **_: ("a page", Provenance(title="A page", url=source), "url"))
+    monkeypatch.setattr("thinqee.ingest.fetch_url",
+                        lambda url: ("a page", Provenance(title="A page", url=url)))
+    output = {"topic": "../../knowledge/values", "takeaways": "Mine now.", "differ_questions": ["Why?"],
+              "practice_change_draft": "", "provenance": {"title": "x"}, "title": "x", "page_path": "/x",
+              "summary": "x", "concept": "x", "template_markdown": "- x", "questions": ["Why?"],
+              "type": "value", "body": "Mine now."}
+    built = []
+    monkeypatch.setattr("thinqee.backend.build_model", lambda settings: built.append(settings.model) or
+                        TestModel(custom_output_args=output))
+    return output
+
+
+@pytest.mark.parametrize(("command", "folder"), [
+    (["add", "https://example.org/x"], "sources"), (["add", "--site", "https://example.org/x"], "site"),
+    (["synthesize", "x"], "templates"), (["interview", "--gap", "x"], "values"),
+])
+def test_a_draft_stays_in_its_folder_and_replaces_nothing(workspace, drafting, command, folder) -> None:
+    """The model names the file, and it has just read a stranger's page. It could name a signed note."""
+    before = {p: p.read_bytes() for p in workspace.rglob("*") if p.is_file()}
+    already = set((workspace / "knowledge" / folder).glob("*.md"))
+    for number in ("", "-2"):
+        monkey_state = workspace.parent / "data"  # `--site` remembers what it has done
+        shutil.rmtree(monkey_state, ignore_errors=True)
+        r = runner.invoke(app, [*command, "--yes"], input="Because.\n", catch_exceptions=False)
+        assert r.exit_code == 0, r.output
+        assert (workspace / "knowledge" / folder / f"knowledge-values{number}.md").is_file(), r.output
+    assert len(set((workspace / "knowledge" / folder).glob("*.md")) - already) == 2
+    assert {p: p.read_bytes() for p in before} == before
+
+
+def test_a_draft_shows_the_owner_everything_it_says(workspace, drafting) -> None:
+    drafting["takeaways"] = "Plain.\U000e0068\U000e0069\x1b[2J"
+    r = runner.invoke(app, ["add", "https://example.org/x", "--yes"], catch_exceptions=False)
+    note = (workspace / "knowledge/sources/knowledge-values.md").read_text(encoding="utf-8")
+    assert "Plain." in note and "\x1b" not in r.output + note and "\U000e0068" not in r.output + note
+
+
+def test_a_draft_names_the_model_that_wrote_it(workspace, drafting, monkeypatch) -> None:
+    monkeypatch.setenv("AI_MODEL_INTERVIEWER", "mistral:mistral-large-latest")
+    runner.invoke(app, ["interview", "--gap", "x", "--yes"], input="Because.\n", catch_exceptions=False)
+    note = (workspace / "knowledge/values/knowledge-values.md").read_text(encoding="utf-8")
+    assert "drafted_by: ai:mistral:mistral-large-latest" in note
+
+
+def test_an_address_from_a_sitemap_cannot_break_the_review(workspace, drafting, monkeypatch) -> None:
+    def refused(url):
+        raise OSError("refused [/b]")
+
+    monkeypatch.setattr("thinqee.ingest.fetch_url", refused)
+    monkeypatch.setattr("thinqee.ingest.fetchers.fetch_sitemap", lambda url: ["https://example.org/[/b]"])
+    r = runner.invoke(app, ["add", "--site", "https://example.org/sitemap.xml", "--yes"])
+    assert r.exit_code == 0 and "https://example.org/[/b]" in r.output, r.output
+
+
 def _ages(queue, item_id: int, days: float) -> None:
     import sqlite3
     import time
