@@ -6,6 +6,76 @@ and 1.0.0 waits on the first observed real-world fork.
 
 ## [Unreleased]
 
+## [0.10.0rc1] — 2026-12-24 — Ready for a public link
+
+A release candidate: 0.10.0 follows once the first public persona has run on it. 0.9.2 was installed
+from scratch, put under load and attacked, and most of what follows is what that turned up.
+
+### Before you upgrade
+
+- **Containers** no longer run as root. An existing volume has to be handed over once, or the server
+  cannot write to it. [`docs/deploy.md`](docs/deploy.md#upgrading-from-09) has the three commands.
+- **The MCP endpoint** answers at `/mcp`, where the documentation always had it, and no longer at
+  `/mcp/mcp`. It needs MCP SDK 2.
+- **Clients of `/api/ask`** can meet a new verdict, `unavailable`, with HTTP 503. The body has the same
+  shape as always, with a line to show in `answer`.
+- **The default model** is `mistral:mistral-small-latest`, because Mistral retires Medium in April 2027.
+  An instance that sets `AI_MODEL` keeps its model.
+- **`THINQEE_DAILY_BUDGET`** counts the questions that may reach the model, answered or not.
+- **`THINQEE_TRUST_PROXY`** is the number of proxies in front of the server. For one proxy that is `1`,
+  as before.
+- **The answer cache** starts empty, because its keys are made differently. `PROMPT_VERSION` is no longer
+  needed.
+
+### Several visitors at once
+
+Eight questions at a time were enough to lose some: 6 to 11 out of 32 failed or never came back. A
+model's HTTP client is tied to the event loop that opened its connections, and every thread had its own.
+All model calls now share one loop. Identical questions asked at the same moment share one result, also
+a failed one, and `/healthz` answers while every thread is waiting for the model.
+
+A visitor's question had no time limit, up to six attempts, and ended in a bare 500. It now gets
+`THINQEE_ANSWER_TIMEOUT` seconds in all (25 by default), waits out a provider's rate limit once and ends
+in the verdict `unavailable`, with a line the persona can voice. The log names the kind of failure,
+never the question. Evals and the command line keep their patience.
+
+### Limits that hold
+
+- The daily budget is taken before the model is asked. Parallel questions used to see the same count and
+  pass together, and a follow-up was rewritten by the model before anyone looked at the budget.
+- The rate limit used to trust the first `X-Forwarded-For` entry, which a client can write itself. It now
+  counts from the proxy that is trusted. An IPv6 /64 is one caller, and idle callers are forgotten.
+- The mounted MCP endpoint goes through the same cache, rate limit and budget as `/api/ask`. It used to
+  call the pipeline directly. It also checks the `Origin` header against `THINQEE_ALLOWED_ORIGINS`.
+- `AI_API_KEY` is handed to the provider and no longer copied into the environment, where every child
+  process inherited it. The start-up banner of pydantic-ai is off: it looks for updates online.
+
+### A corrected note is never answered from the old cache
+
+The cache key used the git commit of the knowledge base. A container has none, so after a correction the
+old answer could stay for 30 days, while in a larger repository every unrelated commit emptied the cache.
+The key now covers what the notes and prompts say and how the model is asked. `thinqee diff` benefits
+too: it used to compare an edit that was not committed yet with itself.
+
+### How the model is asked
+
+`AI_REASONING_EFFORT`, `AI_TEMPERATURE` and `AI_MAX_OUTPUT_TOKENS` reach the model as written.
+`AI_OUTPUT_MODE=json_schema` is for endpoints that cannot be forced to call a tool. The three belong to
+`AI_MODEL`, so a role with a model of its own starts from that model's defaults. `thinqee doctor` and
+the start of the server name a setting that cannot work, and a lean install names the missing extra
+again instead of crashing. `docs/deploy.md` shows how to use any OpenAI-compatible provider.
+
+### Packages and containers
+
+- Every lower bound in `pyproject.toml` is the oldest version that has no known vulnerability and passes
+  the tests. The old bounds allowed 143 of them. CI tests and audits both ends of the range, every week,
+  and starts the documented deployment.
+- The images run without root or any other privilege, and Docker checks their health. Phoenix and Caddy
+  are pinned.
+- `thinqee init` pins the engine in `requirements.txt`, and its README links to the right repository.
+- `docker compose up -d api` no longer stops at a `DOMAIN` that only Caddy needs. `THINQEE_MCP=1`
+  without the MCP package says so instead of restarting forever.
+
 ## [0.9.2] — 2026-07-19
 
 The README is also PyPI's project description, and the Qee face image was linked by a relative path

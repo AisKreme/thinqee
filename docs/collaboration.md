@@ -75,7 +75,7 @@ That's it. From now on, no change to the knowledge base or eval set reaches `mai
    green** right on the PR — the maintainer sees whether the note holds without running anything locally.
 6. **Review → merge.** The owner (code owner) reviews, comments, and merges. **The merge is the
    signature:** whoever approves flips `signed: true` in the review commit — they're the one vouching
-   for every line. That commit changes the knowledge base's SHA, which changes the answer-cache key, so
+   for every line. What the notes say is part of the answer-cache key, so
    the next deploy answers the question fresh. Before signing, the owner can run `thinqee diff
    <pr-branch>` to see exactly which answers the PR changes (verdict, sources, wording) — sign-off with
    open eyes, not just a read of the diff of note files.

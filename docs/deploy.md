@@ -150,12 +150,16 @@ thinqee queue prune --resolved-days 30    # tighten it; put the number you choos
 Follow-up email addresses are never kept past their single send (`mark_dispatched` deletes the address,
 keeping only a timestamp). Whatever retention you promise in the privacy annex, enforce it here.
 
-## Behind another proxy
+## Behind another proxy or your own backend
 
 The rate limit counts per visitor, so the server has to know which address is the visitor's. The compose
 file sets `THINQEE_TRUST_PROXY=1` for the one proxy in front of it, Caddy. Put a CDN in front of that and
 it is `2`. Without any proxy it has to stay unset, or visitors can pass off a forged `X-Forwarded-For` as
 their address.
+
+If your own backend asks on behalf of its visitors, they all arrive from one address. Limit them there,
+and raise `THINQEE_RATE_PER_MIN` (10 by default, plus `THINQEE_RATE_BURST` at once) here. The daily budget
+stays in force either way.
 
 A question that takes longer than `THINQEE_ANSWER_TIMEOUT` seconds (25 by default) or fails ends in HTTP
 503 with the verdict `unavailable`. Give any proxy or client in front of thinqee a few seconds more.
