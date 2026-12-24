@@ -55,7 +55,8 @@ the thinqee server neither worked. The script loaded and then sent its questions
 The iframe showed the owner's sign-in, because `/` has been the admin app since 0.9. The widget now asks the
 server its script came from, the guide covers other addresses and a strict Content-Security-Policy, and the
 studio exports the full address of the script. An entry in `THINQEE_ALLOWED_ORIGINS` may end in a slash.
-`thinqee init` explains the embedding in the README of the new workspace.
+`thinqee init` explains the embedding in the README of the new workspace. `EMBEDDING.md` also says what React and
+Next.js need, tried in an app of its own.
 
 Used with a keyboard, a screen reader, a phone and a server that fails, it had these mistakes:
 

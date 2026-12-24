@@ -52,6 +52,59 @@ and allow `'unsafe-inline'` in `style-src`. Without the last one the widget answ
 **Your site builder takes iframes but no scripts?** Put the widget on a small page of your own and frame
 that page. Never frame the instance itself: its `/` is the owner's sign-in, not a page for visitors.
 
+## React and Next.js
+
+React renders both elements like any other tag, but TypeScript has to be told that they exist, for instance in
+`thinqee.d.ts`:
+
+```ts
+import "react";
+
+declare module "react" {
+  interface QeeAttributes extends HTMLAttributes<HTMLElement> {
+    freetext?: "false";
+    [attribute: string]: unknown;
+  }
+  namespace JSX {
+    interface IntrinsicElements {
+      "qee-chat": QeeAttributes;
+      "qee-terminal": QeeAttributes;
+    }
+  }
+}
+```
+
+In Next.js the corner chat goes into the root layout. When a visitor moves on to another page it stays, and the
+conversation with it:
+
+```tsx
+import Script from "next/script";
+import type { ReactNode } from "react";
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return (
+    <html lang="en">
+      <body>
+        {children}
+        <qee-chat />
+        <Script type="module" crossOrigin="anonymous" src="https://your-thinqee-host/widget.js" />
+      </body>
+    </html>
+  );
+}
+```
+
+- Without `crossOrigin` the browser loads the script twice.
+- Write values as text. React leaves out what is `{false}`, so `freetext={false}` would keep the input. The type
+  above refuses it.
+- Attributes are read once, when the element appears. If one can change, as `lang` does with a language switch,
+  make it the `key` as well: `<qee-chat key={lang} lang={lang} />`. The conversation then starts over.
+- Your own computer is another address, so name both while you develop:
+  `THINQEE_ALLOWED_ORIGINS=https://your-site.eu,http://localhost:3000`.
+
+Tried with Next.js 16 and React 19. In a React app without Next.js, the script tag from above goes into
+`index.html`.
+
 ## The token API
 
 Set any of these on `<qee-terminal>`, or on an element around it such as `:root` for the whole site. Unset

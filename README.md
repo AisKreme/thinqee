@@ -44,8 +44,8 @@ thinqee serve                         # → http://127.0.0.1:8000 — your insta
 Then ask it something it doesn't know, and watch it say so honestly — that refusal is the product
 working, not failing. It says so in neutral words until you write your own in `knowledge/voice.yaml`.
 Stuck anywhere? `thinqee doctor` prints a one-screen ✓/⚠/✗ preflight with the exact fix for each problem
-and names the files that still hold example text. To put the widget on your own site, see
-[`EMBEDDING.md`](https://github.com/AisKreme/thinqee/blob/main/EMBEDDING.md).
+and names the files that still hold example text. To put the widget on your own site, with or without React,
+see [`EMBEDDING.md`](https://github.com/AisKreme/thinqee/blob/main/EMBEDDING.md).
 
 `thinqee init` scaffolds the full knowledge tree, an optional `prompts/` override slot, a starter eval
 set (with injection refusal probes, so **your fork is born with a conscience**), an Ollama-first
