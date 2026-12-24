@@ -118,7 +118,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     from starlette.concurrency import run_in_threadpool
 
     from thinqee.agents.retry import time_limit
-    from thinqee.api.cache import Cache, cache_key
+    from thinqee.api.cache import Cache, answer_keys
     from thinqee.api.caller import caller
     from thinqee.api.queue import QueueLog
     from thinqee.api.ratelimit import RateLimiter
@@ -207,16 +207,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
 
     base_url = os.environ.get("THINQEE_BASE_URL", "")  # instance config: turns site page_path → href
 
-    def _key(question: str, mode: str, page: str | None, context: str | None = None) -> str:
-        return cache_key(
-            question,
-            kb_sha=kb.manifest.kb_commit_sha,
-            prompt_version=settings.prompt_version,
-            model_id=settings.model_id,
-            mode=mode,
-            page=page,
-            context=context,
-        )
+    key = answer_keys(settings, kb)
 
     def _lookup(question: str, mode: str, page: str | None,
                 context: str | None = None) -> dict | None:
@@ -224,8 +215,8 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         by the store rule below, a non-`site` answer — page-independent, so it's valid for any page.
         This is what lets one warmed chip serve every page instead of one cache entry per URL. ``context``
         (QD2) rides inside the key, so different app context never collides."""
-        for k in (_key(question, mode, page, context), _key(question, mode, None, context)):
-            hit = cache.get(k)
+        for p in (page, None):
+            hit = cache.get(key(question, mode=mode, page=p, context=context))
             if hit is not None:
                 return hit
         return None
@@ -301,7 +292,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         # doesn't dedupe them; both compute and both write the same page-less entry. Rare and harmless.
         # (A second known gap, QD1: two identical concurrent follow-ups resolve once each — resolution is
         # before single-flight. Also rare and harmless.)
-        key_page = _key(resolved, req.mode, req.page, req.context)
+        key_page = key(resolved, mode=req.mode, page=req.page, context=req.context)
 
         async def compute() -> AskResponse:
             if not paid and not cache.budget_take(daily_budget):
@@ -313,7 +304,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
                 queue.log(resolved, payload["verdict"], payload["lane"],
                           contact_email=req.contact_email, rewritten=rewritten)
             cache.set(store_key(payload["lane"], key_page,
-                                _key(resolved, req.mode, None, req.context)), payload)
+                                key(resolved, mode=req.mode, context=req.context)), payload)
             return AskResponse(**payload)
 
         resp, joined = await singleflight.run(key_page, compute)
@@ -340,8 +331,9 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
             return JSONResponse(status_code=429, content={"ok": False})
         hit = _lookup(req.question, req.mode, req.page, req.context)
         if hit is not None and hit.get("verdict") == "answer":
-            answer_key = store_key(hit.get("lane"), _key(req.question, req.mode, req.page, req.context),
-                                   _key(req.question, req.mode, None, req.context))
+            answer_key = store_key(
+                hit.get("lane"), key(req.question, mode=req.mode, page=req.page, context=req.context),
+                key(req.question, mode=req.mode, context=req.context))
             if req.signal == "down":
                 queue.log_unhelpful(req.question, hit.get("lane"), answer_key, rewritten=req.rewritten)
             else:

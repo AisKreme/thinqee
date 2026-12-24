@@ -41,8 +41,8 @@ curl -s https://ask.your-site.eu/healthz  # {"status":"ok",...}
 ```
 
 Redeploy after a code or KB change is the same two lines. The SQLite cache/queue live on the
-`thinqee_data` volume and survive restarts; a KB change naturally invalidates the cache (the commit
-SHA is part of the cache key), and the container **re-warms the chip answers itself at startup** —
+`thinqee_data` volume and survive restarts; a changed note or prompt naturally invalidates the cache
+(their content is part of the cache key), and the container **re-warms the chip answers itself at startup** —
 there is no warm step to remember (Q12; it used to be a `docker compose exec` you could forget, and
 forgetting it meant the first visitor paid full model latency on your own front-page question).
 

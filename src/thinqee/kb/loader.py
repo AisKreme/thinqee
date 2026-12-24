@@ -7,6 +7,7 @@ content, missing/invalid frontmatter, or an unknown note type — with a clear m
 
 from __future__ import annotations
 
+import hashlib
 import subprocess
 from collections import defaultdict
 from pathlib import Path
@@ -95,6 +96,14 @@ class KnowledgeBase(BaseModel):
     languages: dict = {} # {"fr": {"markers": [...], "manipulation_patterns": [...]}} — see thinqee/lang.py
     notes: list[Note]
     manifest: KBManifest
+
+    def fingerprint(self) -> str:
+        """Changes exactly when something an answer can draw on changes.
+
+        The git commit cannot tell: a container has none, an uncommitted edit does not move it, and a
+        commit to any other file in the repository does. Chips only suggest questions, so they stay out."""
+        content = self.model_dump_json(exclude={"chips", "manifest"})
+        return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
     def by_lane(self, lane: Lane) -> list[Note]:
         return [n for n in self.notes if n.lane is lane]

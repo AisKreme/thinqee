@@ -1081,7 +1081,7 @@ def diff(
     Exit 0 = no change at/above --fail-on · 2 = change found · 1 = a real error. `diff` shows what
     *changed*; `thinqee eval` judges *quality* — they are different tools."""
     from thinqee.agents.pipeline import ask as run_pipeline
-    from thinqee.api.cache import Cache, normalize_question
+    from thinqee.api.cache import Cache, answer_keys, normalize_question
     from thinqee.evals import load_eval_set
     from thinqee.evals.diff import (
         DiffAnswer, DiffError, RunCounter, build_questions, cached_ask, exit_code,
@@ -1121,14 +1121,13 @@ def diff(
     override_dir = settings.prompts_dir
 
     def make_ask(kb):
-        sha = kb.manifest.kb_commit_sha
+        key = answer_keys(settings, kb)
 
         def compute(q: str) -> DiffAnswer:
             return DiffAnswer.from_result(run_pipeline(q, kb, model, override_dir=override_dir))
 
         def ask(q: str) -> DiffAnswer:
-            return cached_ask(q, cache=cache, kb_sha=sha, prompt_version=settings.prompt_version,
-                              model_id=settings.model_id, compute=compute, counter=counter)
+            return cached_ask(q, cache=cache, key=key, compute=compute, counter=counter)
         return ask
 
     try:

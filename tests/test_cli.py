@@ -7,7 +7,9 @@ variadic ask, --version, and doctor.
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -555,3 +557,36 @@ def test_doctor_names_the_missing_provider_package() -> None:
     result = runner.invoke(app, ["doctor", "--kb", "examples/qee"],
                            env={**ENV, "AI_MODEL": "groq:some-model", "AI_API_KEY": "dummy"})
     assert result.exit_code == 1 and "'pydantic-ai-slim[groq]'" in result.output.replace("\n", "")
+
+
+def test_diff_sees_an_edit_that_is_not_committed_yet(monkeypatch, tmp_path) -> None:
+    """The committed state is warm in the cache. The edited one has the same commit and must not be
+    answered from there, or `diff` reports "no change" right after a change."""
+    import thinqee.agents.pipeline as pipeline
+    from thinqee.agents.schemas import AskResult
+    from thinqee.api.warmup import warm_cache
+    from thinqee.config import get_settings
+    from thinqee.kb.loader import load_kb
+
+    def quote_the_note(question, kb, model, **kwargs):
+        note = next(n for n in kb.notes if n.path == "methods/setup.md")
+        return AskResult(question=question, verdict="answer", answer=note.body[-40:],
+                         sources=[note.path], language="en")
+
+    _fake_pipeline(monkeypatch)
+    monkeypatch.setattr(pipeline, "ask", quote_the_note)
+    workspace = tmp_path / "persona"
+    shutil.copytree("examples/qee", workspace / "knowledge")
+    for args in (["init", "-q"], ["add", "-A"],
+                 ["-c", "user.name=t", "-c", "user.email=t@t.t", "commit", "-qm", "one"]):
+        subprocess.run(["git", "-C", str(workspace), *args], check=True)
+    env = {**READY, "THINQEE_DATA_DIR": str(tmp_path / "data")}
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    warm_cache(get_settings(workspace / "knowledge"), load_kb(workspace / "knowledge"), object())
+
+    note = workspace / "knowledge" / "methods" / "setup.md"
+    note.write_text(note.read_text(encoding="utf-8") + "\nEdited just now.\n", encoding="utf-8")
+    result = runner.invoke(app, ["diff", "HEAD", "--kb", str(workspace / "knowledge"), "--json"], env=env)
+    assert result.exit_code == 0, result.output
+    assert "How do I set this up?" in {row["question"] for row in json.loads(result.output)["changes"]}

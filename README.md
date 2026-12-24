@@ -90,7 +90,7 @@ flowchart LR
 - **Gatekeeper** screens prompt-injection / empty / oversize input *before* the model, then routes
   the question to a lane. **Answerer** replies strictly from that lane's signed notes, cite-or-abstain,
   within a hard word cap, in the question's language.
-- Repeat questions are cached (keyed to the KB commit), so the same question gets *smarter* with each
+- Repeat questions are cached (keyed to what the notes say), so the same question gets *smarter* with each
   signed note and never re-hits the model.
 - Nothing enters the knowledge base without the owner's signature — no auto-learned memory.
 
@@ -159,7 +159,7 @@ are generated, never hand-typed:
 thinqee diff HEAD~1              # how the last commit changed this persona's answers
 ```
 
-Because answers are cached on `(question, kb_sha, prompt_version, model)`, thinqee can replay the
+An answer depends on the question, the notes, the prompts and the model, so thinqee can replay the
 persona's **bound** questions (the eval set + the widget chips) against two KB commits and show exactly
 which answers move — verdict, sources, or wording — with a source delta and a text diff. Exit code 2
 means "answers changed" (a CI check a knowledge PR can gate on); `--fail-on verdict|sources|text` sets

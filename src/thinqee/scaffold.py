@@ -48,8 +48,6 @@ AI_MODEL=mistral-small
 # your notes could not answer. Without this variable those routes are not registered at all.
 # Generate one with:  openssl rand -base64 32
 # THINQEE_OWNER_TOKEN=
-
-PROMPT_VERSION=v9
 """
 
 _PERSONA = """\

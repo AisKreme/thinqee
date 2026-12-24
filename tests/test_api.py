@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from thinqee.agents.prompts import load_prompt_text
 from thinqee.agents.schemas import AskResult
 from thinqee.api.app import create_app
 from thinqee.api.cache import cache_key, normalize_question
@@ -304,3 +307,61 @@ def test_the_rate_limiter_forgets_callers_it_no_longer_needs(monkeypatch) -> Non
     assert limiter.allow("someone new")
     assert len(limiter) == 2  # the newcomer, and the busy one, who has not made up for it yet
     assert [limiter.allow("busy") for _ in range(12)] == [True] * 11 + [False]
+
+
+# --- what makes a cached answer outdated ------------------------------------------------------
+
+@pytest.fixture
+def restart(monkeypatch, tmp_path, answer):
+    """Start a deployment outside any git repository, like a container, and ask it one question.
+    Returns whether the answer came from the cache."""
+    shutil.copytree(FIXTURE, tmp_path / "persona" / "knowledge")
+    monkeypatch.setenv("THINQEE_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("PERSONA_NAME", "qee")
+
+    def ask() -> bool:
+        settings = get_settings(tmp_path / "persona" / "knowledge")
+        app = create_app(settings, kb=load_kb(settings.kb_path), ask_fn=CountingAsk(answer))
+        return TestClient(app).post("/api/ask", json={"question": "how do retros work?"}).json()["cached"]
+
+    return ask
+
+
+def test_a_changed_note_is_never_answered_from_the_old_cache(restart, tmp_path) -> None:
+    assert [restart(), restart()] == [False, True]
+    note = tmp_path / "persona" / "knowledge" / "methods" / "setup.md"
+    note.write_text(note.read_text(encoding="utf-8") + "\nSomething new.\n", encoding="utf-8")
+    assert restart() is False
+
+
+def test_a_changed_prompt_is_never_answered_from_the_old_cache(restart, tmp_path) -> None:
+    assert [restart(), restart()] == [False, True]
+    prompts = tmp_path / "persona" / "prompts"
+    prompts.mkdir()
+    (prompts / "persona_contract.md").write_text(load_prompt_text("persona_contract") + "\nBe brief.\n")
+    assert restart() is False
+
+
+@pytest.mark.parametrize(("name", "value"), [("AI_REASONING_EFFORT", "none"), ("AI_TEMPERATURE", "0"),
+                                             ("AI_MAX_OUTPUT_TOKENS", "700"), ("AI_MODEL", "other:model")])
+def test_a_model_asked_differently_is_never_answered_from_the_old_cache(
+        monkeypatch, restart, name, value) -> None:
+    assert [restart(), restart()] == [False, True]
+    monkeypatch.setenv(name, value)
+    assert restart() is False
+
+
+def test_what_cannot_change_an_answer_keeps_the_cache(restart, tmp_path) -> None:
+    """The knowledge base may live in a larger repository, and every deploy of that is a new commit."""
+    def commit(message: str) -> None:
+        for args in (["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t.t", "commit", "-qm", message]):
+            subprocess.run(["git", "-C", str(tmp_path / "persona"), *args], check=True)
+
+    subprocess.run(["git", "init", "-q", str(tmp_path / "persona")], check=True)
+    commit("first")
+    assert restart() is False
+    (tmp_path / "persona" / "website.html").write_text("something else entirely")
+    commit("second")
+    assert restart() is True
+    (tmp_path / "persona" / "knowledge" / "chips.yaml").write_text('en: ["Another suggestion?"]')
+    assert restart() is True

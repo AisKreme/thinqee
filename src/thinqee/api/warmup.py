@@ -45,20 +45,16 @@ def warm_cache(settings: "Settings", kb: "KnowledgeBase", model) -> tuple[int, i
 
     from thinqee.agents.pipeline import ask as run_pipeline
     from thinqee.api.app import _result_to_payload, store_key
-    from thinqee.api.cache import Cache, cache_key
+    from thinqee.api.cache import Cache, answer_keys
 
     cache = Cache(settings.data_dir / "cache.db")
+    key = answer_keys(settings, kb)
     base_url = os.environ.get("THINQEE_BASE_URL", "")
     jobs = warm_jobs(kb)
 
-    def _key(question: str, page: str | None) -> str:
-        return cache_key(question, kb_sha=kb.manifest.kb_commit_sha,
-                         prompt_version=settings.prompt_version,
-                         model_id=settings.model_id, page=page)
-
     warmed = 0
     for question, page in jobs:
-        key_page, key_pageless = _key(question, page), _key(question, None)
+        key_page, key_pageless = key(question, page=page), key(question)
         if cache.get(key_page) is not None or cache.get(key_pageless) is not None:
             continue
         result = run_pipeline(question, kb, model, override_dir=settings.prompts_dir, page=page)

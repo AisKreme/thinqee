@@ -2,8 +2,8 @@
 """Answer cache + daily budget — SQLite on a volume, no Redis, no managed KV (principle 7).
 
 The cache key is the mechanism behind "the same question gets smarter": it binds the answer to
-the KB commit, the prompt version, and the model id, so a new commit (or a prompt bump, or a
-different backend) is a clean cache miss that recomputes a better answer.
+the content of the notes and prompts and to the way the model is asked, so a new note (or a better
+prompt, or a different backend) is a clean cache miss that recomputes a better answer.
 """
 
 from __future__ import annotations
@@ -13,8 +13,15 @@ import json
 import re
 import sqlite3
 import time
+from collections.abc import Callable
 from datetime import date
+from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from thinqee.config import Settings
+    from thinqee.kb.loader import KnowledgeBase
 
 _WS_RE = re.compile(r"\s+")
 # Bump when the cached payload SHAPE or the meaning of its fields changes, to invalidate old entries.
@@ -44,6 +51,21 @@ def cache_key(
     if context:
         parts.append(context.strip())
     return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()
+
+
+def answer_keys(settings: "Settings", kb: "KnowledgeBase") -> Callable[..., str]:
+    """``cache_key`` for one deployment; the question, mode, page and context are left to fill in.
+
+    The API, the warm-up and ``thinqee diff`` all get their keys here, so they cannot drift apart."""
+    from thinqee.agents.prompts import load_prompt_text
+
+    # `condense` is missing on purpose: it rewrites a follow-up before the key is built from the result.
+    prompts = [load_prompt_text(name, override_dir=settings.prompts_dir)
+               for name in ("gatekeeper", "persona_contract", "perspective")]
+    content = hashlib.sha256("\x1f".join([kb.fingerprint(), *prompts]).encode("utf-8")).hexdigest()
+    asked = (settings.model_id, settings.reasoning_effort, settings.temperature,
+             settings.max_output_tokens, settings.output_mode)
+    return partial(cache_key, kb_sha=content, prompt_version=settings.prompt_version, model_id=repr(asked))
 
 
 class Cache:

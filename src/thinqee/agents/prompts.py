@@ -3,10 +3,9 @@
 
 A persona repo may ship its own ``prompts/<name>.md`` (sibling of ``knowledge/``); if present it wins.
 
-The value that actually busts the answer cache is ``PROMPT_VERSION`` (env, default in ``config.py``,
-folded into ``cache_key``) — a prompt change must bump that. The ``<!-- prompt_version: … -->`` marker
-in each prompt file is a human-readable label kept in sync with it by convention; ``extract_prompt_version``
-reads that marker for tooling/manifests, but it is NOT itself wired into the cache key.
+The answer cache notices a changed prompt by its content (``api/cache.py::answer_keys``), nothing has
+to be bumped. ``PROMPT_VERSION`` (env, default in ``config.py``) and the ``<!-- prompt_version: … -->``
+marker in each file are labels for people; ``extract_prompt_version`` reads the marker for tooling.
 """
 
 from __future__ import annotations
