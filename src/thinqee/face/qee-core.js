@@ -81,6 +81,17 @@ const QeeCore = (function () {
     root.append(box.content);
   }
 
+  const esc = (s) => String(s).replace(/[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // Notes are Markdown, and a model repeats what it reads. Code and bold are shown as such, once all of it is
+  // escaped. The rest stays text, a link too: it could lead anywhere, and the sources have their own. A diagram
+  // shows as its source, because drawing it would take another project's code in the page.
+  const MARKS = /\n*```[^\n`]*\n([\s\S]+?)```\n*|`+([^`\n]+)`+|\*\*(?=\S)([^*\n]+)\*\*/g;
+  const styled = (html) => html.replace(MARKS, (_, block, code, bold) => block ? `<pre>${block}</pre>`
+    : code ? `<code>${code}</code>` : `<strong>${styled(bold)}</strong>`);
+  const prose = (text) => styled(esc(text));
+
   // EU AI Act Art. 50(2): what a model wrote says so to machines too, in the terms of schema.org. A person wrote
   // the other lines. `html` is the skin's, already escaped.
   function marked(d, html) {
@@ -173,5 +184,5 @@ const QeeCore = (function () {
     };
   }
 
-  return { protocol, mountFace, localize, fill, marked, STATE_FOR_VERDICT };
+  return { protocol, mountFace, localize, fill, esc, prose, marked, STATE_FOR_VERDICT };
 })();

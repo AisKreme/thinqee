@@ -114,6 +114,25 @@ def test_the_widget_names_no_other_server() -> None:
         assert not re.findall(r"https?://(?!schema\.org/)[^\s\"'`)]+|\bimport\(", src), name
 
 
+def test_code_and_bold_in_an_answer_are_shown_as_such() -> None:
+    """Notes are Markdown, and a model repeats what it reads. Everything is escaped first, so an answer brings
+    no tag of its own. A link stays text: it could lead anywhere, and the sources have theirs."""
+    assert "const prose = (text) => styled(esc(text));" in CORE
+    [(marks, shown)] = re.findall(r"const MARKS = /(.+)/g;\n(.+?)\n  const prose", CORE, re.DOTALL)
+    assert set(re.findall(r"<[^>]*>", shown)) == {f"<{end}{tag}>" for tag in ("pre", "code", "strong") for end in ("", "/")}
+    for text, block, code, bold in (
+        ("Install:\n\n```bash\npip install x\n```\n\nDone.", "pip install x\n", "", ""),
+        ("Run `pip install x`.", "", "pip install x", ""),
+        ("Pass ``**kwargs``.", "", "**kwargs", ""),
+        ("Do it **`now`**.", "", "", "`now`"),
+    ):
+        assert re.findall(marks, text) == [(block, code, bold)], text
+    for text in ("2 ** 3 ** 4", "one ` alone", "```bash\nnever closed", "[here](https://evil.example)", "* a\n* b"):
+        assert not re.search(marks, text), text
+    for name, skin in (("terminal", TERMINAL), ("chat", CHAT)):
+        assert "${marked(d, prose(d.answer))}" in skin and "const esc" not in skin, name
+
+
 def test_there_is_no_line_under_an_answer_with_nothing_below_it() -> None:
     """A refusal has no sources, and without THINQEE_CONTACT_EMAIL no address either."""
     for name, skin in (("terminal", TERMINAL), ("chat", CHAT)):

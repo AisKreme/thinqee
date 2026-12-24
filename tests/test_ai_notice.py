@@ -74,7 +74,7 @@ def test_an_answer_tells_machines_that_a_model_wrote_it() -> None:
     assert "https://schema.org/TrainedAlgorithmicMediaDigitalSource" in core
     assert 'd.verdict !== "answer"' in core
     for name, skin in (("terminal", TERMINAL), ("chat", CHAT)):
-        assert "${marked(d, this._body(d.answer))}" in skin, name
+        assert "${marked(d, prose(d.answer))}" in skin, name
 
 
 def test_api_config_serves_the_notice_per_language(monkeypatch, tmp_path) -> None:

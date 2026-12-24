@@ -59,6 +59,12 @@ const QeeCore = (function () {
     }
     root.append(box.content);
   }
+  const esc = (s) => String(s).replace(/[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const MARKS = /\n*```[^\n`]*\n([\s\S]+?)```\n*|`+([^`\n]+)`+|\*\*(?=\S)([^*\n]+)\*\*/g;
+  const styled = (html) => html.replace(MARKS, (_, block, code, bold) => block ? `<pre>${block}</pre>`
+    : code ? `<code>${code}</code>` : `<strong>${styled(bold)}</strong>`);
+  const prose = (text) => styled(esc(text));
   function marked(d, html) {
     if (d.verdict !== "answer") return html;
     return '<div itemscope itemtype="https://schema.org/Answer"><link itemprop="digitalSourceType"'
@@ -132,10 +138,10 @@ const QeeCore = (function () {
       destroy() { running = false; clearTimeout(idleTimer); removeEventListener("pointermove", onMove); },
     };
   }
-  return { protocol, mountFace, localize, fill, marked, STATE_FOR_VERDICT };
+  return { protocol, mountFace, localize, fill, esc, prose, marked, STATE_FOR_VERDICT };
 })();
 (function () {
-  const { protocol, mountFace, localize, fill, marked } = QeeCore;
+  const { protocol, mountFace, localize, fill, esc, prose, marked } = QeeCore;
   const CSS = `
 :host {
   --qee-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -216,7 +222,9 @@ input[type=text]:focus-visible { outline: none; }
 .fb-i.down { transform: rotate(45deg); margin-bottom: 3px; }
 .fb-q { color: var(--_dim); font-size: 12px; margin-right: 6px; }
 .fb-msg { color: var(--_dim); font-size: 12px; margin-left: 6px; }
-pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 6px; overflow-x: auto; }
+pre, code { background: var(--_bg); color: var(--_fg); font-family: var(--qee-font-mono); font-size: .93em; }
+code { padding: 1px 4px; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+pre { margin: 8px 0; padding: 10px; border-radius: 6px; white-space: pre-wrap; }
 @media (pointer: coarse) {  
   .chip, .send, input[type=text] { min-height: 44px; }
   input[type=text] { font-size: 16px; }
@@ -250,8 +258,6 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 6px; overflo
       cached: "cache ✓", tagline: "answers only from verified notes",
       ai_notice: "You're talking to an AI — answers come only from signed notes." },
   };
-  const esc = (s) => String(s).replace(/[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   class QeeTerminal extends HTMLElement {
     connectedCallback() {
       if (this._up) return;
@@ -362,24 +368,14 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 6px; overflo
         <button type="button" class="fb-b" data-fb="down" aria-label="${esc(this._t.unhelpful)}"><i class="fb-i down"></i></button>
         <span class="fb-msg" data-fb-msg></span></div>` : "";
       return `<div class="card">${badge}
-        <div class="answer" lang="${esc(d.language || this._lang)}">${marked(d, this._body(d.answer))}</div>
+        <div class="answer" lang="${esc(d.language || this._lang)}">${marked(d, prose(d.answer))}</div>
         <div class="meta">${meta}${mailto}</div>${fb}</div>`;
-    }
-    _body(text) {
-      const parts = String(text).split(/```mermaid\n?/);
-      if (parts.length === 1) return esc(text);
-      let html = esc(parts[0]);
-      for (let i = 1; i < parts.length; i++) {
-        const [code, ...rest] = parts[i].split("```");
-        html += `<pre class="mermaid">${esc(code)}</pre>` + esc(rest.join("```"));
-      }
-      return html;
     }
   }
   if (!customElements.get("qee-terminal")) customElements.define("qee-terminal", QeeTerminal);
 })();
 (function () {
-  const { protocol, mountFace, localize, fill, marked } = QeeCore;
+  const { protocol, mountFace, localize, fill, esc, prose, marked } = QeeCore;
   const PANEL_OFF = "translateY(12px) scale(.96)";   // the open/close morph's away-state (rise + slight scale)
   const CSS = `
 :host {
@@ -530,7 +526,9 @@ input[type=text] { flex: 1; min-width: 0; background: var(--_surface); color: va
 input[type=text]:focus-visible { outline: 2px solid transparent; border-color: var(--_accent); }  
 .thinking::after { content: "▍"; animation: qee-cursor 1s steps(2) infinite; }
 @keyframes qee-cursor { 50% { opacity: 0; } }
-pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 8px; overflow-x: auto; }
+pre, code { background: var(--_bg); color: var(--_fg); font-family: var(--qee-font-mono); font-size: .93em; }
+code { padding: 1px 4px; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+pre { margin: 8px 0; padding: 10px; border-radius: 8px; white-space: pre-wrap; }
 @media (max-width: 480px) {
   .panel, .panel.side-left { right: 0; left: 0; bottom: 0; width: 100vw; max-width: 100vw;
     max-height: min(88dvh, var(--qee-vvh, 88dvh)); border-radius: var(--_radius) var(--_radius) 0 0;
@@ -577,8 +575,6 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 8px; overflo
       understood: "understood as",
       ai_notice: "You're talking to an AI — answers come only from signed notes." },
   };
-  const esc = (s) => String(s).replace(/[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const CORNERS = new Set(["top-left", "top-right", "bottom-left", "bottom-right"]);
   const OPPOSITE_H = { "top-left": "top-right", "top-right": "top-left",
     "bottom-left": "bottom-right", "bottom-right": "bottom-left" };
@@ -911,7 +907,7 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 8px; overflo
         <button type="button" class="fb-b" data-fb="up" aria-label="${esc(this._t.helpful)}"><i class="fb-i up"></i></button>
         <button type="button" class="fb-b" data-fb="down" aria-label="${esc(this._t.unhelpful)}"><i class="fb-i down"></i></button>
         <span class="fb-msg" data-fb-msg></span></div>` : "";
-      return `${badge}${understood}<div class="answer" lang="${esc(d.language || this._lang)}">${marked(d, this._body(d.answer))}</div>
+      return `${badge}${understood}<div class="answer" lang="${esc(d.language || this._lang)}">${marked(d, prose(d.answer))}</div>
         <div class="meta">${this._sources(d)}${mailto}</div>${fb}`;
     }
     _sources(d) {
@@ -926,16 +922,6 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 8px; overflo
           : `<span class="src">${esc(s.title)}</span>`).join(", ");
       }
       return `${esc(this._t.srcs)}: ${inner}<br>`;
-    }
-    _body(text) {
-      const parts = String(text).split(/```mermaid\n?/);
-      if (parts.length === 1) return esc(text);
-      let html = esc(parts[0]);
-      for (let i = 1; i < parts.length; i++) {
-        const [code, ...rest] = parts[i].split("```");
-        html += `<pre class="mermaid">${esc(code)}</pre>` + esc(rest.join("```"));
-      }
-      return html;
     }
   }
   if (!customElements.get("qee-chat")) customElements.define("qee-chat", QeeChat);

@@ -1,9 +1,9 @@
 /* qee-terminal.js — the terminal skin as a Shadow-DOM custom element. It consumes the shared core ONLY
-   through the QeeCore interface (protocol + mountFace + localize + fill + marked). All DOM is scoped to
+   through the QeeCore interface (protocol, mountFace, localize, fill, esc, prose, marked). All DOM is scoped to
    this.shadowRoot; nothing leaks in or out. The face block is injected between the markers below by
    `thinqee face build-widget`. */
 (function () {
-  const { protocol, mountFace, localize, fill, marked } = QeeCore;
+  const { protocol, mountFace, localize, fill, esc, prose, marked } = QeeCore;
 
   const CSS = `
 :host {
@@ -101,7 +101,9 @@ input[type=text]:focus-visible { outline: none; }
 .fb-i.down { transform: rotate(45deg); margin-bottom: 3px; }
 .fb-q { color: var(--_dim); font-size: 12px; margin-right: 6px; }
 .fb-msg { color: var(--_dim); font-size: 12px; margin-left: 6px; }
-pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 6px; overflow-x: auto; }
+pre, code { background: var(--_bg); color: var(--_fg); font-family: var(--qee-font-mono); font-size: .93em; }
+code { padding: 1px 4px; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+pre { margin: 8px 0; padding: 10px; border-radius: 6px; white-space: pre-wrap; }
 @media (pointer: coarse) {  /* room for a finger; into smaller text than 16px iOS zooms the page */
   .chip, .send, input[type=text] { min-height: 44px; }
   input[type=text] { font-size: 16px; }
@@ -142,9 +144,6 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 6px; overflo
       cached: "cache ✓", tagline: "answers only from verified notes",
       ai_notice: "You're talking to an AI — answers come only from signed notes." },
   };
-  const esc = (s) => String(s).replace(/[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
   class QeeTerminal extends HTMLElement {
     connectedCallback() {
       if (this._up) return;
@@ -280,21 +279,8 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 6px; overflo
         <button type="button" class="fb-b" data-fb="down" aria-label="${esc(this._t.unhelpful)}"><i class="fb-i down"></i></button>
         <span class="fb-msg" data-fb-msg></span></div>` : "";
       return `<div class="card">${badge}
-        <div class="answer" lang="${esc(d.language || this._lang)}">${marked(d, this._body(d.answer))}</div>
+        <div class="answer" lang="${esc(d.language || this._lang)}">${marked(d, prose(d.answer))}</div>
         <div class="meta">${meta}${mailto}</div>${fb}</div>`;
-    }
-
-    // A diagram in an answer shows as its source. Drawing it would take another project's code in the
-    // page of whoever embeds the widget.
-    _body(text) {
-      const parts = String(text).split(/```mermaid\n?/);
-      if (parts.length === 1) return esc(text);
-      let html = esc(parts[0]);
-      for (let i = 1; i < parts.length; i++) {
-        const [code, ...rest] = parts[i].split("```");
-        html += `<pre class="mermaid">${esc(code)}</pre>` + esc(rest.join("```"));
-      }
-      return html;
     }
   }
 

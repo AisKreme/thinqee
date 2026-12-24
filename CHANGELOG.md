@@ -76,7 +76,9 @@ Used with a keyboard, a screen reader, a phone and a server that fails, it had t
 
 The widget contacts the server its script came from and nobody else. An answer with a Mermaid diagram used
 to make it load a library from a CDN into the page it stands on, 27 files, only to draw an empty box. The
-diagram now shows as its source. A long word or address in an answer wraps instead of being cut off.
+diagram now shows as its source. A long word or address in an answer wraps instead of being cut off. Code and
+bold text look like that, where the backticks and asterisks of your notes used to stand. A link in an answer
+stays text, because the model could make up where it leads.
 
 ### In the visitor's language
 

@@ -1,9 +1,10 @@
 /* qee-chat.js — the corner-chat skin as a Shadow-DOM custom element. Like the terminal skin it consumes
-   the shared core ONLY through the QeeCore interface (protocol + mountFace + localize + fill + marked); the core
-   is never touched (the Q4.4 seam). All DOM is scoped to this.shadowRoot. The face block is injected
-   between the markers below by `thinqee face build-widget` and reused twice (launcher + panel header). */
+   the shared core ONLY through the QeeCore interface (protocol, mountFace, localize, fill, esc, prose,
+   marked); the core is never touched (the Q4.4 seam). All DOM is scoped to this.shadowRoot. The face block
+   is injected between the markers below by `thinqee face build-widget` and reused twice (launcher + panel
+   header). */
 (function () {
-  const { protocol, mountFace, localize, fill, marked } = QeeCore;
+  const { protocol, mountFace, localize, fill, esc, prose, marked } = QeeCore;
   const PANEL_OFF = "translateY(12px) scale(.96)";   // the open/close morph's away-state (rise + slight scale)
 
   const CSS = `
@@ -190,7 +191,9 @@ input[type=text] { flex: 1; min-width: 0; background: var(--_surface); color: va
 input[type=text]:focus-visible { outline: 2px solid transparent; border-color: var(--_accent); }  /* drawn in forced colors */
 .thinking::after { content: "▍"; animation: qee-cursor 1s steps(2) infinite; }
 @keyframes qee-cursor { 50% { opacity: 0; } }
-pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 8px; overflow-x: auto; }
+pre, code { background: var(--_bg); color: var(--_fg); font-family: var(--qee-font-mono); font-size: .93em; }
+code { padding: 1px 4px; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+pre { margin: 8px 0; padding: 10px; border-radius: 8px; white-space: pre-wrap; }
 @media (max-width: 480px) {
   /* full-width bottom-sheet; height bound to the visible viewport so the keyboard can't hide the input.
      A bottom-sheet is edge-to-edge regardless of side — the .panel.side-left selector here matches the
@@ -250,9 +253,6 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 8px; overflo
       understood: "understood as",
       ai_notice: "You're talking to an AI — answers come only from signed notes." },
   };
-  const esc = (s) => String(s).replace(/[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
   // The shared 4-corner vocabulary for `corner-fold` + `badge-corner`, and each corner's horizontal
   // twin (same top/bottom edge, flipped left/right) — used by the conflict rule.
   const CORNERS = new Set(["top-left", "top-right", "bottom-left", "bottom-right"]);
@@ -658,7 +658,7 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 8px; overflo
         <button type="button" class="fb-b" data-fb="up" aria-label="${esc(this._t.helpful)}"><i class="fb-i up"></i></button>
         <button type="button" class="fb-b" data-fb="down" aria-label="${esc(this._t.unhelpful)}"><i class="fb-i down"></i></button>
         <span class="fb-msg" data-fb-msg></span></div>` : "";
-      return `${badge}${understood}<div class="answer" lang="${esc(d.language || this._lang)}">${marked(d, this._body(d.answer))}</div>
+      return `${badge}${understood}<div class="answer" lang="${esc(d.language || this._lang)}">${marked(d, prose(d.answer))}</div>
         <div class="meta">${this._sources(d)}${mailto}</div>${fb}`;
     }
 
@@ -676,19 +676,6 @@ pre.mermaid { background: var(--_bg); padding: 10px; border-radius: 8px; overflo
           : `<span class="src">${esc(s.title)}</span>`).join(", ");
       }
       return `${esc(this._t.srcs)}: ${inner}<br>`;
-    }
-
-    // A diagram in an answer shows as its source. Drawing it would take another project's code in the
-    // page of whoever embeds the widget.
-    _body(text) {
-      const parts = String(text).split(/```mermaid\n?/);
-      if (parts.length === 1) return esc(text);
-      let html = esc(parts[0]);
-      for (let i = 1; i < parts.length; i++) {
-        const [code, ...rest] = parts[i].split("```");
-        html += `<pre class="mermaid">${esc(code)}</pre>` + esc(rest.join("```"));
-      }
-      return html;
     }
   }
 

@@ -32,6 +32,8 @@ If you want fully native UI, build it against the same contract the widgets use:
   The text of an `answer` was written by a model, that of every other verdict by a person. The widget marks
   the former for machines (schema.org's `digitalSourceType`) and says before the first question that this is
   an AI. A UI of your own needs both as well (EU AI Act Art. 50); the notice is `ai_notice` in `/api/config`.
+  `answer` can hold Markdown, because notes do. The widget shows code and bold text and leaves the rest as it
+  is. Whatever you show, make no link of an address in it: the model could have made it up.
   HTTP 429 (`rate_limited`) and 503 (`unavailable`, the model did not answer) carry the same body, with a
   line to show in `answer`.
   `history` (up to 3 prior `{q,a}` turns) and `context` (free-form app state) are

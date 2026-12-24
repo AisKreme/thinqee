@@ -277,8 +277,10 @@ dictation (the mic on the on-screen keyboard) — it is free, private, and works
   chat's open/close morph to a short fade (no scale travel); states still change.
 - **Mobile:** the corner chat opens as a full-width bottom-sheet — safe-area aware, height bound to the
   visible viewport so the on-screen keyboard never hides the input, with the page behind it scroll-locked.
-- **Diagrams:** a Mermaid block in an answer shows as its source. The widget doesn't draw it, because that
-  would take another project's code in your page.
+- **Formatting:** code and bold text from your notes look like that in an answer. Everything else stays text.
+  That includes a link, because the model could make up where it leads. Put yours in the `href` of the note, and
+  the source under the answer leads there (`sources-display="links"`). A Mermaid diagram shows as its source,
+  because drawing it would take another project's code in your page.
 - **Native / WebView apps:** embed the widget in a WebView, or build a native client against the same
   `POST /api/ask` contract — see [`native-clients.md`](native-clients.md).
 - **Draggable launcher:** with `draggable="true"`, the launcher's position is stored locally
