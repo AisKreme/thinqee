@@ -6,6 +6,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field, field_validator
 
 from thinqee.kb.models import Lane, Provenance
+from thinqee.text import VisitorText
 
 # The one hard word cap for answers: it fills the persona-contract prompt AND is the ceiling this
 # schema enforces below (single source of truth — see agents/answerer.py). Change it here only.
@@ -21,8 +22,8 @@ class Turn(BaseModel):
     """One prior conversation turn the browser held (QD1). The visitor's question and the answer it got
     back. Consumed ONLY by the condense step to resolve a follow-up — never a grounding source."""
 
-    q: str = Field(min_length=1, max_length=MAX_TURN_Q_CHARS)
-    a: str = Field(default="", max_length=MAX_TURN_A_CHARS)
+    q: VisitorText = Field(min_length=1, max_length=MAX_TURN_Q_CHARS)
+    a: VisitorText = Field(default="", max_length=MAX_TURN_A_CHARS)
 
 
 class Verdict:

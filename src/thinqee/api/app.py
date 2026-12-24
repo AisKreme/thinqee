@@ -116,6 +116,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     resolution without a model (the default builds the fast model lazily, only on a request that carries
     history or context)."""
     from fastapi import FastAPI, Request
+    from fastapi.exceptions import RequestValidationError
     from fastapi.middleware.cors import CORSMiddleware
     from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
     from starlette.concurrency import run_in_threadpool
@@ -349,6 +350,13 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
             else:
                 queue.praise_increment(answer_key)
         return JSONResponse(content={"ok": True})
+
+    @app.exception_handler(RequestValidationError)
+    async def _malformed(_request: Request, exc: RequestValidationError) -> JSONResponse:
+        """Which field and why. The default adds what came in, whatever its size, and fails on half a
+        character or a NaN, which cannot be sent back."""
+        return JSONResponse(status_code=422, content={
+            "detail": [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]})
 
     @app.middleware("http")
     async def _security_headers(request: Request, call_next):

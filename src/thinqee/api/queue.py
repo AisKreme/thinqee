@@ -14,6 +14,8 @@ import sqlite3
 import time
 from pathlib import Path
 
+from thinqee.text import printable
+
 _COLS = [
     "id", "question_text", "verdict", "lane", "contact_email",
     "created_at", "resolved_at", "note_path", "email_sent_at", "promoted",
@@ -125,7 +127,8 @@ class QueueLog:
                 f"SELECT {', '.join(_COLS)} FROM queue WHERE {where} ORDER BY created_at DESC",
                 params,
             ).fetchall()
-        return [dict(r) for r in rows]
+        # Cleaned again on the way out: an older version stored questions the way they came in.
+        return [{**dict(r), "question_text": printable(r["question_text"])} for r in rows]
 
     def pending(self) -> list[dict]:
         return self._rows("resolved_at IS NULL")

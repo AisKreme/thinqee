@@ -99,7 +99,8 @@ def render_digest(digest: Digest) -> str:
         lines.append(f"  - {verdict}: {n}")
     lines += ["", "## Next notes worth writing (ranked by demand)"]
     if not digest.clusters:
-        lines.append("- Nothing actionable this period. (Honest numbers include the boring ones.)")
+        lines.append("- Not clustered. `thinqee queue review` lists the questions." if digest.total else
+                     "- Nothing actionable this period. (Honest numbers include the boring ones.)")
     for c in digest.clusters:
         ex = "; ".join(c["examples"])
         lines.append(f"- **{c['label']}** ({c['count']}) — e.g. {ex}")

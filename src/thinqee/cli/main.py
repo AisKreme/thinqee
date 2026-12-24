@@ -751,7 +751,7 @@ def digest(
     rows = [r for r in QueueLog(settings.data_dir / "queue.db").all() if start <= r["created_at"] < end]
     model = _load_model_or_exit(settings.for_digest()) if (cluster and rows) else None  # Q26
     dg = build_digest(rows, model, period=label)
-    console.print(render_digest(dg))
+    console.print(render_digest(dg), markup=False)
     console.print(f"[dim]written[/dim] {write_digest(dg)}")
     if email:
         import os
@@ -784,7 +784,7 @@ def review(
             return
         table = Table("id", "verdict", "lane", "question")
         for it in pending:
-            table.add_row(str(it["id"]), it["verdict"], it["lane"] or "—", it["question_text"][:70])
+            table.add_row(str(it["id"]), it["verdict"], it["lane"] or "—", escape(it["question_text"][:70]))
         console.print(table)
         console.print("[dim]Resolve one with:[/dim] thinqee queue review --id <n>")
         return

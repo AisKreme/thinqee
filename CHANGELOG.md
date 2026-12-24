@@ -69,8 +69,7 @@ never the question. Evals and the command line keep their patience.
   counts from the proxy that is trusted. An IPv6 /64 is one caller, and idle callers are forgotten.
 - The mounted MCP endpoint goes through the same cache, rate limit and budget as `/api/ask`. It used to
   call the pipeline directly. It also checks the `Origin` header against `THINQEE_ALLOWED_ORIGINS`.
-- A request body is limited to 1 MB. It used to be read whole before any other limit applied, and a
-  question that was too long came back in full.
+- A request body is limited to 1 MB. It used to be read whole before any other limit applied.
 - A failure that nobody waits for any more stays out of the log too, instead of being printed by Python
   with the question in it.
 - `THINQEE_OWNER_TOKEN` with anything but ASCII characters in it stops the start with an explanation. It
@@ -104,6 +103,19 @@ too: it used to compare an edit that was not committed yet with itself.
 `AI_MODEL`, so a role with a model of its own starts from that model's defaults. `thinqee doctor` and
 the start of the server name a setting that cannot work, and a lean install names the missing extra
 again instead of crashing. `docs/deploy.md` shows how to use any OpenAI-compatible provider.
+
+### What a visitor can type
+
+A question is read by a model, by your terminal and, with `thinqee mcp --owner`, by your coding agent.
+Control characters could clear the terminal of whoever listed the queue. Unicode tag characters could carry
+instructions that a model reads and no human sees. A `[/b]` was enough to crash `thinqee queue review`. The
+server now removes everything that cannot be seen before it goes anywhere, and the queue does the same with
+what an older version stored. Every script and every emoji stays as it was typed.
+
+- `contact_email` takes one address. It used to take a list, and the follow-up would have gone to all of it.
+- `lang` understands `de-DE`. The lines for a rate limit or an outage used to come back in English.
+- Half a character or a `NaN` in a request ends in HTTP 422 instead of 500. Error messages name the field
+  and no longer repeat what was sent.
 
 ### Mistakes end in an explanation
 

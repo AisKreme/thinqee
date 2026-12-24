@@ -515,6 +515,28 @@ def test_digest_scopes_queue_to_the_current_week(tmp_path) -> None:
                       env={"PERSONA_NAME": "Qee", "THINQEE_DATA_DIR": str(tmp_path)})
     assert r.exit_code == 0, r.output
     assert "Queue items this period: **1**" in r.output     # the backdated item is excluded
+    assert "Nothing actionable" not in r.output             # there is one; it was only not clustered
+
+
+@pytest.mark.parametrize("command", [["queue", "review"], ["queue", "digest", "--no-cluster"]])
+def test_a_question_cannot_take_over_the_terminal(tmp_path, monkeypatch, command) -> None:
+    """A visitor wrote this. `[/b]` crashed the list, and an escape sequence from the time before the server
+    removed them is still in the database."""
+    from thinqee.api.queue import QueueLog
+    from thinqee.learning import digest
+
+    def by_question(rows, model, period) -> digest.Digest:
+        return digest.Digest(period=period, total=len(rows), verdict_split={}, clusters=[
+            {"label": r["question_text"], "count": 1, "examples": []} for r in rows])
+
+    monkeypatch.setattr(digest, "build_digest", by_question)
+    monkeypatch.chdir(tmp_path)
+    for question in ("closing [/b] tag", "clears \x1b[2J the screen", "[red]a warning[/red]"):
+        QueueLog(tmp_path / "queue.db").log(question, "no_coverage", "craft")
+    r = runner.invoke(app, command, env={"PERSONA_NAME": "Qee", "THINQEE_DATA_DIR": str(tmp_path)})
+    assert r.exit_code == 0, r.exception
+    assert "closing [/b] tag" in r.output and "[red]a warning[/red]" in r.output
+    assert "\x1b[2J" not in r.output
 
 
 def test_digest_email_without_address_warns_not_silent(tmp_path) -> None:
