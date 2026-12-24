@@ -7,6 +7,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 
+from thinqee import lang
 from thinqee.kb.models import Lane, Provenance
 from thinqee.text import VisitorText
 
@@ -18,6 +19,8 @@ DEFAULT_WORD_CAP = 90
 # condense agent all constrain a `Turn` the same way without an api↔agents import cycle.
 MAX_TURN_Q_CHARS = 500
 MAX_TURN_A_CHARS = 2000
+
+LanguageTag = Annotated[str, AfterValidator(lang.base)]
 
 
 class Turn(BaseModel):
@@ -58,7 +61,7 @@ class Answer(BaseModel):
     answer: str
     verdict: str = Field(default=Verdict.ANSWER, description="answer | decline | no_coverage")
     sources: list[str] = Field(default_factory=list, description="cited note paths")
-    language: str = Field(default="en", description="ISO-ish language tag (e.g. 'en', 'de')")
+    language: LanguageTag = Field(default="en", description="ISO-ish language tag (e.g. 'en', 'de')")
     template_refs: list[str] = Field(default_factory=list)
 
     @field_validator("verdict")
@@ -87,7 +90,7 @@ class Perspective(BaseModel):
     counter: str = Field(default="", description="the strongest counter-position they take seriously")
     would_change: str = Field(default="", description="what would change their mind")
     sources: list[str] = Field(default_factory=list)
-    language: str = "en"
+    language: LanguageTag = "en"
 
 
 class AskResult(BaseModel):

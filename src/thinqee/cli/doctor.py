@@ -18,6 +18,8 @@ from rich.console import Console
 from rich.markup import escape
 from rich.panel import Panel
 
+from thinqee import voice
+
 console = Console()
 
 _OK, _WARN, _FAIL = "[green]✓[/green]", "[yellow]⚠[/yellow]", "[red]✗[/red]"
@@ -105,11 +107,13 @@ def run_doctor(kb_path: str | Path | None = None) -> int:
 
     _check_owner_token(r)
 
-    # A public deployment (owner token set) with no visible privacy notice — a nudge, not a gate (Q22).
-    if os.environ.get("THINQEE_OWNER_TOKEN") and not os.environ.get("THINQEE_PRIVACY_NOTE"):
+    # A public deployment (owner token set) whose privacy line is still the engine's — a nudge, not a gate.
+    ours = {"", *(words["privacy"] for words in voice.UI_STRINGS.values())}
+    if os.environ.get("THINQEE_OWNER_TOKEN") and ours >= {
+            voice.ui_strings(kb, code)["privacy"] for code in voice.UI_STRINGS}:
         r.line(_WARN, "privacy",
-               "THINQEE_PRIVACY_NOTE is empty — set a visible notice for a public deployment "
-               "(https://github.com/AisKreme/thinqee/blob/main/docs/privacy-annex.md)")
+               "no privacy line of your own under the widget — set THINQEE_PRIVACY_NOTE, or `privacy` per "
+               "language in voice.yaml (https://github.com/AisKreme/thinqee/blob/main/docs/privacy-annex.md)")
 
     if not env_ok or not backend_ok or r.fails:
         _next_steps()

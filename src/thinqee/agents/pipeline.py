@@ -34,7 +34,6 @@ _DETERMINISTIC_DECLINE_REASONS = {"injection", "empty", "too_long", "smalltalk",
                                   "third_party", "private"}
 # Reason → the voice.yaml key for its in-voice decline line (everything else uses the generic one).
 _PRIVACY_VOICE = {"third_party": "decline_third_party", "private": "decline_private"}
-_NO_STANCE = "No documented stance on that — ask the real person."
 _QUOTES = "\"“”„«»"
 
 
@@ -43,6 +42,11 @@ def _decline_line(reason: str | None, question: str, kb: KnowledgeBase) -> str:
     reasons get their own line; everything else gets the generic ``decline_line``."""
     key = _PRIVACY_VOICE.get(reason or "", "decline_line")
     return voice.line(key, kb, lang=voice.detect_language(question, kb))
+
+
+def _language(verdict: str, reported: str, question: str, kb: KnowledgeBase) -> str:
+    """The language of what the visitor reads: the model's for its answer, ours for a line of ours."""
+    return reported if verdict == Verdict.ANSWER else voice.detect_language(question, kb)
 
 
 def _guardrail_line(text: str, kb: KnowledgeBase) -> str | None:
@@ -83,18 +87,15 @@ def _perspective(question: str, kb: KnowledgeBase, model: "Model",
         if screened is not None and screened.verdict == Verdict.DECLINE:
             decline = _decline_line(screened.decline_reason, question, kb)
             return AskResult(question=question, verdict=Verdict.DECLINE, answer=decline,
-                             lane=Lane.VALUES)
+                             lane=Lane.VALUES, language=voice.detect_language(question, kb))
         with span("perspective"):
             p = perspective_answer(question, model, kb, override_dir=override_dir)
-        if not p.has_stance:
-            return AskResult(question=question, verdict=Verdict.NO_COVERAGE, answer=_NO_STANCE,
-                             lane=Lane.VALUES, language=p.language)
-        body = (f"Position: {p.position}\n"
-                f"Strongest counter I take seriously: {p.counter}\n"
-                f"What would change my mind: {p.would_change}")
-        verdict, answer, sources = _enforce_grounding(Verdict.ANSWER, body, p.sources, kb, question)
-        return AskResult(question=question, verdict=verdict, answer=answer,
-                         sources=sources, language=p.language, lane=Lane.VALUES)
+        label = {**voice.UI_STRINGS["en"], **voice.ui_strings(kb, p.language)}
+        body = "\n".join(f"{label[part]}: {getattr(p, part)}" for part in ("position", "counter", "would_change"))
+        verdict, answer, sources = _enforce_grounding(
+            Verdict.ANSWER if p.has_stance else Verdict.NO_COVERAGE, body, p.sources, kb, question)
+        return AskResult(question=question, verdict=verdict, answer=answer, sources=sources,
+                         lane=Lane.VALUES, language=_language(verdict, p.language, question, kb))
 
 
 def ask(
@@ -131,6 +132,7 @@ def ask(
                 verdict=Verdict.DECLINE,
                 answer=_decline_line(gate.decline_reason, question, kb),
                 lane=gate.lane,
+                language=voice.detect_language(question, kb),
             )
 
         with span("answerer", **{"thinqee.note_count": len(kb.by_lane(gate.lane))}):
@@ -147,7 +149,7 @@ def ask(
             verdict=verdict,
             answer=answer,
             sources=sources,
-            language=ans.language,
+            language=_language(verdict, ans.language, question, kb),
             template_refs=ans.template_refs if verdict == Verdict.ANSWER else [],
             lane=gate.lane,
         )

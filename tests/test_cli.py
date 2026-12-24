@@ -164,6 +164,24 @@ def test_warm_cache_fills_all_chip_lanes_and_is_idempotent(faked, tmp_path, monk
     assert faked == []  # nothing recomputed on the second pass
 
 
+@pytest.mark.parametrize("chips, env", [({"de": ["Retros?"]}, {}), ({}, {"THINQEE_CHIPS_DE": "Retros?"})])
+def test_a_chip_that_tells_no_language_is_warm_where_it_is_shown(faked, tmp_path, monkeypatch, chips, env) -> None:
+    from thinqee import lang
+    from thinqee.api.cache import Cache, answer_keys
+    from thinqee.api.warmup import warm_cache
+    from thinqee.config import get_settings
+    from thinqee.kb.loader import load_kb
+
+    for name, value in {"PERSONA_NAME": "Qee", "THINQEE_DATA_DIR": str(tmp_path), **env}.items():
+        monkeypatch.setenv(name, value)
+    settings = get_settings("examples/qee")
+    kb = load_kb("examples/qee", persona_name="Qee").model_copy(update={"chips": chips})
+
+    assert warm_cache(settings, kb, model=object()) == (1, 1)
+    with lang.interface("de"):
+        assert Cache(tmp_path / "cache.db").get(answer_keys(settings, kb)("Retros?")) is not None
+
+
 def test_serve_still_boots_when_warming_fails(monkeypatch, tmp_path) -> None:
     """A slow/unreachable model at boot must cost you a warm cache, never the server."""
     import thinqee.cli.main as cli
@@ -480,20 +498,21 @@ def test_env_example_ships_privacy_note_text() -> None:
     assert expected in _ENV_EXAMPLE  # the scaffolded instance ships it too
 
 
-def test_doctor_nudges_privacy_note_when_owner_token_set() -> None:
-    base = {**ENV, "AI_BASE_URL": "http://localhost:11434/v1", "AI_MODEL": "mistral-small"}
-    hit = runner.invoke(app, ["doctor", "--kb", "examples/qee"],
-                        env={**base, "THINQEE_OWNER_TOKEN": "x" * 32})
-    assert "THINQEE_PRIVACY_NOTE is empty" in hit.output
-    # with a notice set, no nudge; without an owner token, no nudge either
-    quiet = runner.invoke(app, ["doctor", "--kb", "examples/qee"],
-                          env={**base, "THINQEE_OWNER_TOKEN": "x" * 32,
-                               "THINQEE_PRIVACY_NOTE": "Questions logged without identity."})
-    assert "THINQEE_PRIVACY_NOTE is empty" not in quiet.output
-    # An explicit empty token blocks the repo `.env`'s `THINQEE_OWNER_TOKEN` (dotenv override=False).
-    no_token = runner.invoke(app, ["doctor", "--kb", "examples/qee"],
-                             env={**base, "THINQEE_OWNER_TOKEN": ""})
-    assert "THINQEE_PRIVACY_NOTE is empty" not in no_token.output
+def test_doctor_nudges_a_public_deployment_to_write_its_privacy_line(tmp_path) -> None:
+    kb = tmp_path / "knowledge"
+    shutil.copytree("examples/qee", kb)
+
+    def nudged(**env: str) -> bool:
+        ready = {**ENV, "AI_BASE_URL": "http://localhost:11434/v1", "AI_MODEL": "mistral-small"}
+        return "privacy line" in runner.invoke(app, ["doctor", "--kb", str(kb)], env={**ready, **env}).output
+
+    public = {"THINQEE_OWNER_TOKEN": "x" * 32}
+    assert nudged(**public, THINQEE_PRIVACY_NOTE="")
+    assert not nudged(**public, THINQEE_PRIVACY_NOTE="Questions logged without identity.")
+    assert not nudged(THINQEE_OWNER_TOKEN="")
+    with (kb / "voice.yaml").open("a", encoding="utf-8") as voice_file:
+        voice_file.write("\nui:\n  de:\n    privacy: 'Fragen löschen wir nach 90 Tagen.'\n")
+    assert not nudged(**public)
 
 
 def test_doctor_names_an_owner_token_the_server_would_refuse() -> None:

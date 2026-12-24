@@ -116,6 +116,44 @@ def test_deterministic_decline_mirrors_the_question_language(kb) -> None:
     assert de.answer == voice.line("decline_line", kb, lang="de")
     assert en.answer == voice.line("decline_line", kb, lang="en")
     assert de.answer != en.answer  # the two languages produce different lines
+    assert (de.language, en.language) == ("de", "en")  # what a screen reader picks its voice by
+
+
+@pytest.mark.parametrize("question, language", [("Wie heißt dein Hund?", "de"), ("Quel est ton chien?", "en")])
+def test_an_abstention_names_the_language_of_its_line_not_of_the_model(kb, question, language) -> None:
+    """The owner has no French line, so the visitor reads the English one, whatever the model reports."""
+    from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+    from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+    def no_note(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        tool = info.output_tools[0]
+        args = ({"lane": "craft", "verdict": "answer"} if "lane" in tool.parameters_json_schema["properties"]
+                else {"answer": "Aucune idée.", "verdict": "no_coverage", "sources": [], "language": "fr"})
+        return ModelResponse(parts=[ToolCallPart(tool.name, args)])
+
+    result = ask(question, kb, FunctionModel(no_note))
+    assert result.verdict == Verdict.NO_COVERAGE
+    assert (result.answer, result.language) == (voice.line("no_coverage_line", kb, lang=language), language)
+
+
+@pytest.mark.parametrize("question, language, labels", [
+    ("Brauchen wir Story Points?", "de", ("Position", "Stärkstes Gegenargument", "Was daran etwas ändern würde")),
+    ("Do we need story points?", "en", ("Position", "Strongest counterargument", "What would change it")),
+])
+def test_a_perspective_is_labelled_in_the_language_of_its_answer(kb, question, language, labels) -> None:
+    source = next(n.path for n in kb.notes if n.path.startswith("positions/") and kb.citable_source(n.path))
+    model = TestModel(custom_output_args={"has_stance": True, "position": "A", "counter": "B",
+                                          "would_change": "C", "sources": [source], "language": language})
+    result = ask(question, kb, model, mode="perspective")
+    assert result.answer == "\n".join(f"{label}: {text}" for label, text in zip(labels, "ABC", strict=True))
+
+
+def test_no_documented_stance_is_said_in_the_owners_words(kb) -> None:
+    model = TestModel(custom_output_args={"has_stance": False, "position": "", "counter": "",
+                                          "would_change": "", "sources": [], "language": "fr"})
+    result = ask("Was hältst du von Kanban?", kb, model, mode="perspective")
+    assert (result.verdict, result.language) == (Verdict.NO_COVERAGE, "de")
+    assert result.answer == voice.line("no_coverage_line", kb, lang="de")
 
 
 @pytest.mark.parametrize(

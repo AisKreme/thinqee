@@ -55,6 +55,20 @@ The widget contacts the server its script came from and nobody else. An answer w
 to make it load a library from a CDN into the page it stands on, 27 files, only to draw an empty box. The
 diagram now shows as its source. A long word or address in an answer wraps instead of being cut off.
 
+### In the visitor's language
+
+"What was your first project?" counted as German, because *was* is a German word, and "Welche Erfahrung hat
+Anna mit Scrum?" as English. Whoever asked that and got no answer read a line in the wrong language. The
+words of both languages now count against each other. Where a question tells nothing ("Preise?"), the
+language of the widget decides, also in the cache.
+
+- The tag above an answer is a word, "no note" or "keine Notiz" instead of `no_coverage`. The privacy line,
+  the names a screen reader says and the parts of a perspective come in both languages too. They used to be
+  English on every page.
+- `language` in a reply is the language of the text in it. A German refusal was marked as English.
+- [`docs/configuration.md`](docs/configuration.md) lists every text of the widget and shows how to add a
+  language.
+
 ### Several visitors at once
 
 Eight questions at a time were enough to lose some: 6 to 11 out of 32 failed or never came back. A

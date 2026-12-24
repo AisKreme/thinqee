@@ -38,7 +38,6 @@ from thinqee.config import ConfigError, Settings, env_number, get_settings
 # are no default chips here: a suggested question only makes sense for the persona answering it, so
 # chips come from `chips.yaml`. In both cases an env var still overrides. A persona that sets
 # neither still works — it just gets a plain free-text box and a machine's phrasing, which is honest.
-DEFAULT_PRIVACY_NOTE = "Questions may be logged anonymously."  # a service notice, not a voice
 
 # No client of this API sends more; the longest body it knows is the transcript of an owner's interview.
 MAX_BODY_BYTES = 1_000_000
@@ -52,6 +51,15 @@ _log = logging.getLogger("thinqee")
 def _csv(name: str, default: list[str]) -> list[str]:
     raw = os.environ.get(name)
     return [x.strip() for x in raw.split(",") if x.strip()] if raw else default
+
+
+def _languages(kb) -> list[str]:
+    """Every language this deployment speaks: the built-ins, whatever the persona registered, and any
+    language that only has chips. A new one needs no engine change."""
+    from thinqee import lang
+
+    with_chips = [code for code in kb.chips if code != "site"] if kb is not None else []
+    return list(dict.fromkeys([*lang.codes(kb), *with_chips]))
 
 
 def _chips(kb, lang: str) -> list[str]:
@@ -131,6 +139,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     from thinqee.api.schemas import AskRequest, AskResponse, ConfigResponse, FeedbackRequest
     from thinqee.api.singleflight import SingleFlight
     from thinqee.kb.loader import load_kb
+    from thinqee.lang import interface
 
     from thinqee.observability import setup_tracing
 
@@ -242,19 +251,13 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
 
     @app.get("/api/config", response_model=ConfigResponse)
     def config() -> ConfigResponse:
-        from thinqee import lang, voice
-
-        # Every language this deployment speaks: the registry's built-ins (en, de) plus anything the
-        # persona registered, and any language that only has chips. Chips and widget chrome are keyed
-        # off that one set, so a new persona language needs no engine change.
-        chip_langs = [c for c in kb.chips if c != "site"] if kb is not None else []
-        langs = list(dict.fromkeys([*lang.codes(kb), *chip_langs]))
+        langs = _languages(kb)
         return ConfigResponse(
             persona_name=settings.persona_name,
             chips={code: _chips(kb, code) for code in langs if _chips(kb, code)},
             strings={code: voice.ui_strings(kb, code) for code in langs},
             mailto=mailto,
-            privacy_note=os.environ.get("THINQEE_PRIVACY_NOTE", DEFAULT_PRIVACY_NOTE),
+            privacy_note=voice.ui_strings(kb, "en")["privacy"],
         )
 
     def _notice(req: AskRequest, verdict: str, line: str) -> AskResponse:
@@ -266,7 +269,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         """One question from one caller, through every guard. `/api/ask` and the remote MCP tools both
         end here, so neither of them is a way around the rate limit or the budget."""
         try:
-            with time_limit(answer_timeout):
+            with time_limit(answer_timeout), interface(req.lang):
                 return await _guarded(req, asker)
         except Exception as exc:  # noqa: BLE001 — whatever broke, a visitor gets a clean reply
             # Kind and status only: the message may repeat the question or parts of the request.
@@ -359,11 +362,12 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         silent no-op (no cache oracle beyond what `cached:true` already tells the caller)."""
         if not feedback_limiter.allow(caller(request)):
             return JSONResponse(status_code=429, content={"ok": False})
-        hit = _lookup(req.question, req.mode, req.page, req.context)
+        with interface(req.lang):
+            hit = _lookup(req.question, req.mode, req.page, req.context)
+            page_key = key(req.question, mode=req.mode, page=req.page, context=req.context)
+            pageless_key = key(req.question, mode=req.mode, context=req.context)
         if hit is not None and hit.get("verdict") == "answer":
-            answer_key = store_key(
-                hit.get("lane"), key(req.question, mode=req.mode, page=req.page, context=req.context),
-                key(req.question, mode=req.mode, context=req.context))
+            answer_key = store_key(hit.get("lane"), page_key, pageless_key)
             if req.signal == "down":
                 queue.log_unhelpful(req.question, hit.get("lane"), answer_key, rewritten=req.rewritten)
             else:

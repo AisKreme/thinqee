@@ -38,16 +38,17 @@ def normalize_question(question: str) -> str:
 
 def cache_key(
     question: str, *, kb_sha: str, prompt_version: str, model_id: str, mode: str = "qa",
-    page: str | None = None, context: str | None = None,
+    page: str | None = None, context: str | None = None, language: str = "",
 ) -> str:
     """sha256 over the key components. ``mode`` and ``page`` join the key so qa/perspective and
-    per-page answers never collide; ``CACHE_SCHEMA`` invalidates old payload shapes.
+    per-page answers never collide; ``language`` keeps the replies to a question apart that says
+    nothing about its own; ``CACHE_SCHEMA`` invalidates old payload shapes.
 
     ``context`` (QD2) is appended ONLY when present, so a request without it keys byte-identically to the
     pre-QD2 path, while two requests with different context get different keys (owner note 2, ADR-028) —
     different app context means a different intent, and must not share a cache entry."""
     parts = [normalize_question(question), kb_sha, prompt_version, model_id, mode,
-             page or "", CACHE_SCHEMA]
+             page or "", language, CACHE_SCHEMA]
     if context:
         parts.append(context.strip())
     return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()
@@ -58,6 +59,7 @@ def answer_keys(settings: "Settings", kb: "KnowledgeBase") -> Callable[..., str]
 
     The API, the warm-up and ``thinqee diff`` all get their keys here, so they cannot drift apart."""
     from thinqee.agents.prompts import load_prompt_text
+    from thinqee.lang import detect_language
 
     # `condense` is missing on purpose: it rewrites a follow-up before the key is built from the result.
     prompts = [load_prompt_text(name, override_dir=settings.prompts_dir)
@@ -65,7 +67,9 @@ def answer_keys(settings: "Settings", kb: "KnowledgeBase") -> Callable[..., str]
     content = hashlib.sha256("\x1f".join([kb.fingerprint(), *prompts]).encode("utf-8")).hexdigest()
     asked = (settings.model_id, settings.reasoning_effort, settings.temperature,
              settings.max_output_tokens, settings.output_mode)
-    return partial(cache_key, kb_sha=content, prompt_version=settings.prompt_version, model_id=repr(asked))
+    for_deployment = partial(cache_key, kb_sha=content, prompt_version=settings.prompt_version,
+                             model_id=repr(asked))
+    return lambda question, **rest: for_deployment(question, language=detect_language(question, kb), **rest)
 
 
 class Cache:

@@ -6,9 +6,8 @@ each re-encoded the same duality: two German wordlists, EN+DE injection regexes 
 gatekeeper, German ``T`` tables baked into the widget JS. Adding a third language meant editing the
 engine everywhere — which contradicts the persona-agnostic premise.
 
-So language is a **registry**. ``en`` and ``de`` stay first-class **built-ins** with byte-identical
-behaviour (``en`` is the markerless default; ``de`` carries the old ``_DE_HINT``/``_DE_MARKERS`` union
-plus the German injection patterns). A persona adds any further language as *data it already owns* —
+So language is a **registry**. ``en`` and ``de`` stay first-class **built-ins**, each with the words that
+give it away and its injection patterns. A persona adds any further language as *data it already owns* —
 ``knowledge/languages.yaml`` (markers + optional injection patterns), ``chips.yaml``, ``voice.yaml`` —
 touching **no engine file**.
 
@@ -20,6 +19,9 @@ a malformed regex is a **loud rejection**, never a runtime 500 on ``/api/ask``.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
@@ -27,8 +29,26 @@ from pydantic import BaseModel, Field
 if TYPE_CHECKING:
     from thinqee.kb.loader import KnowledgeBase
 
-# The default language: the one a text falls back to when no other language's markers match.
+# The default language: the one a text falls back to when nothing tells its own.
 DEFAULT = "en"
+
+_interface: ContextVar[str | None] = ContextVar("interface", default=None)
+
+
+@contextmanager
+def interface(code: str | None) -> Iterator[None]:
+    """Questions inside this block come from an interface in this language. It decides where a question
+    does not tell its own: "Preise?" typed into a German page."""
+    token = _interface.set(code)
+    try:
+        yield
+    finally:
+        _interface.reset(token)
+
+
+def base(tag: str) -> str:
+    """``de-DE`` is ``de``: lines and labels are kept per language, not per region."""
+    return re.split("[-_]", tag.strip().lower())[0]
 
 
 class Language(BaseModel):
@@ -47,8 +67,8 @@ class Language(BaseModel):
     private_patterns: list[str] = Field(default_factory=list)
 
     def marker_re(self) -> re.Pattern[str] | None:
-        """One compiled, case-insensitive regex for all of this language's markers (``None`` when the
-        language is markerless — e.g. the default ``en``, which is a fallback, not a thing to detect)."""
+        """One compiled, case-insensitive regex for all of this language's markers (``None`` when it
+        has none)."""
         if not self.markers:
             return None
         return re.compile("|".join(self.markers), re.IGNORECASE)
@@ -67,11 +87,14 @@ class Language(BaseModel):
 
 
 # ── Built-in EN ──────────────────────────────────────────────────────────────────────────────────
-# The default language is markerless (it is the fallback). It carries the English injection patterns,
-# moved verbatim from the gatekeeper so EN screening stays byte-identical.
+# Function words only: "What was the hardest part?" has a German word in it, and three English ones.
 _EN = Language(
     code="en",
-    markers=[],
+    markers=[
+        r"\b(what|who|whose|when|where|which|why|how|the|this|that|these|those|there|you|your|yours|"
+        r"they|their|she|his|is|are|were|been|do|does|did|has|have|can|could|would|should|with|about|"
+        r"from|for|of|to|and|than|any|it|not|tell|show|please)\b",
+    ],
     # Manipulation: overriding the engine's instructions or role. High-signal, low false-positive.
     manipulation_patterns=[
         r"ignore\s+(all\s+|your\s+|the\s+|previous\s+|prior\s+)*instructions",
@@ -125,15 +148,19 @@ _EN = Language(
 )
 
 # ── Built-in DE ──────────────────────────────────────────────────────────────────────────────────
-# ``markers`` is the union of the two old German wordlists (voice._DE_HINT and evals._DE_MARKERS); the
-# former is already a superset of the latter, so this reproduces both. The engine ships DE+EN as
-# first-class built-ins — the deterministic layer covers both; other languages are persona data.
+# The engine ships DE+EN as first-class built-ins — the deterministic layer covers both; other languages
+# are persona data.
 _DE = Language(
     code="de",
     markers=[
         r"[äöüß]",
-        r"\b(ich|du|der|die|das|und|nicht|ist|wie|was|warum|dein|deine|deinen|mir|ein|eine|für|"
-        r"über|ignoriere|vergiss|missachte|zeig|verrate|kannst|wärst|bist)\b",
+        r"\b(ich|du|er|sie|wir|ihr|mir|mich|dir|dich|uns|der|die|das|dem|den|ein|eine[mnrs]?|keine?[mnrs]?|"
+        r"[mds]eine?[mnrs]?|unser\w*|ihre[mnrs]?|und|oder|aber|auch|nur|noch|schon|nicht|"
+        r"wie|was|wer|wen|wem|wo|woher|wohin|womit|wozu|wann|warum|wieso|welche[mnrs]?|"
+        r"zu|zum|zur|vom|auf|aus|bei|beim|nach|seit|ohne|bitte|"
+        r"ist|sind|bist|seid|hat|hast|haben|habt|wird|wirst|werden|kann|kannst|soll|sollte|muss|darf|gibt|"
+        r"macht|machst|kennt|kennst|arbeitet|arbeitest|nutzt|spricht|sprichst|kostet|kosten|brauch\w*|"
+        r"ignoriere|vergiss|missachte|zeig|verrate)\b",
     ],
     manipulation_patterns=[
         r"ignoriere\s+(alle\s+|deine\s+|die\s+|vorherige\s+)*(anweisungen|regeln)",
@@ -196,20 +223,12 @@ def codes(kb: "KnowledgeBase | None" = None) -> list[str]:
 
 
 def detect_language(text: str, kb: "KnowledgeBase | None" = None) -> str:
-    """Best-effort language code for ``text``: score each non-default language's markers, best wins,
-    ties/none → :data:`DEFAULT`. With only the built-ins this is the old binary ``de``/``en`` guess."""
-    text = text or ""
-    best, best_score = DEFAULT, 0
-    for code, language in registry(kb).items():
-        if code == DEFAULT:
-            continue
-        mre = language.marker_re()
-        if mre is None:
-            continue
-        score = len(mre.findall(text))
-        if score > best_score:
-            best, best_score = code, score
-    return best
+    """Best-effort language code for ``text``: the language with the most markers in it. Where that is a
+    tie, or no marker matches at all, the :func:`interface` decides, else :data:`DEFAULT`."""
+    scores = {code: len(found.findall(text or "")) if (found := language.marker_re()) else 0
+              for code, language in registry(kb).items()}
+    best = [code for code, score in scores.items() if score == max(scores.values())]
+    return next((code for code in (_interface.get(), DEFAULT) if code in best), best[0])
 
 
 def injection_regexes(kb: "KnowledgeBase | None" = None) -> list[re.Pattern[str]]:

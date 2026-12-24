@@ -32,12 +32,13 @@ dist/
 
 # Public boundary for docs/ (decided 2026-07-19, "only what's needed"):
 # published are exactly the files that public docs link to or that a consumer needs
-# to run an instance — the deploy runbook, the team workflow, and the privacy annex.
+# to run an instance — the deploy runbook, the settings, the team workflow, and the privacy annex.
 # Everything else in docs/ (ADRs, internal work states: digests/, review/, tuning-log,
 # validation-report, qee-signoff, architecture, fork-test, security-checklist) stays local.
 # `docs/*` (not `docs/`) so the un-ignores below can take effect.
 docs/*
 !docs/deploy.md
+!docs/configuration.md
 !docs/collaboration.md
 !docs/privacy-annex.md
 

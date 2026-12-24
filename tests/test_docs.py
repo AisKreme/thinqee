@@ -58,6 +58,31 @@ def test_every_setting_is_explained() -> None:
     assert explained - chips == set(SETTING.findall(code)) - {"SMTP_SSL"}  # that one is a class of smtplib
 
 
+def test_every_word_of_the_widget_is_listed() -> None:
+    from thinqee.voice import UI_KEYS, UI_STRINGS
+
+    guide = (ROOT / "docs/configuration.md").read_text(encoding="utf-8")
+    for key in UI_KEYS:
+        assert f"| `{key}` | {UI_STRINGS['en'][key]} | {UI_STRINGS['de'][key]} |" in guide, key
+
+
+def test_the_recipe_for_another_language_works(tmp_path) -> None:
+    from thinqee import voice
+    from thinqee.api.app import _chips, _languages
+    from thinqee.kb.loader import load_kb
+
+    guide = (ROOT / "docs/configuration.md").read_text(encoding="utf-8").split("## Another language")[1]
+    files = dict(re.findall(r"```yaml\n# knowledge/([\w.]+)\n(.*?)```", guide, re.S))
+    assert len(files) == 3
+    for name, text in {"persona.md": "# P\n", "guardrails.md": "Stay on topic.\n", **files}.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    kb = load_kb(tmp_path, strict=False)
+
+    assert "fr" in _languages(kb) and voice.detect_language(_chips(kb, "fr")[0], kb) == "fr"
+    assert voice.line("no_coverage_line", kb, lang="fr") == "Ce n'est pas dans mes notes."
+    assert voice.ui_strings(kb, "fr")["ph"] == "posez une question…"
+
+
 def test_the_annex_promises_what_the_server_does() -> None:
     """Whoever copies it into a privacy policy is bound by its numbers."""
     import inspect

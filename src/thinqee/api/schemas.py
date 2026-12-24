@@ -3,11 +3,11 @@
 
 from __future__ import annotations
 
-import re
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, Field
 
+from thinqee import lang
 from thinqee.agents.schemas import Turn
 from thinqee.text import ONE_ADDRESS, VisitorText
 
@@ -20,8 +20,7 @@ MAX_HISTORY_TURNS = 3
 # injection surface, like history. Client-supplied, ephemeral, identity-free (no PII — see EMBEDDING.md).
 MAX_CONTEXT_CHARS = 1000
 
-# ``de-DE`` is how a browser says it. A persona's lines are kept per language, not per region.
-LanguageCode = Annotated[VisitorText, AfterValidator(lambda tag: re.split("[-_]", tag.lower())[0])]
+LanguageCode = Annotated[VisitorText, AfterValidator(lang.base)]
 
 
 class AskRequest(BaseModel):
@@ -48,6 +47,7 @@ class FeedbackRequest(BaseModel):
 
     question: VisitorText = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
     signal: str = Field(pattern="^(up|down)$")
+    lang: LanguageCode | None = Field(default=None, max_length=35)
     mode: str = Field(default="qa", pattern="^(qa|perspective)$")
     page: VisitorText | None = Field(default=None, max_length=512)
     # Whether the rated answer came from a rewritten follow-up (QD1). For a rewritten turn the

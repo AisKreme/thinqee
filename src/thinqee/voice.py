@@ -100,8 +100,14 @@ KEYS = tuple(NEUTRAL)
 # voice.yaml ``ui:`` map — that is how a French deployment gets French chrome with no engine change.
 # The widget JS keeps only the English set as an offline fallback; the rest arrives via /api/config.
 UI_KEYS: tuple[str, ...] = (
-    "thinking", "err", "ask", "send", "srcs", "ph", "helpful", "unhelpful", "noted", "fb_prompt",
-    "cached", "tagline", "understood", "ai_notice",
+    "thinking", "err", "ask", "send", "srcs", "ph", "helpful", "unhelpful", "thanks", "noted", "fb_prompt",
+    "cached", "tagline", "understood", "ai_notice", "privacy",
+    # Read out by assistive technology, never on the screen.
+    "open", "close", "suggested", "question",
+    # The tag above an answer, named like the verdict it stands for.
+    "answer", "decline", "no_coverage", "rate_limited", "budget", "unavailable", "error",
+    # The three lines of a perspective.
+    "position", "counter", "would_change",
 )
 
 UI_STRINGS: dict[str, dict[str, str]] = {
@@ -114,12 +120,28 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "ph": "ask a question…",
         "helpful": "helpful",
         "unhelpful": "not helpful",
+        "thanks": "Thanks!",
         "noted": "Noted — this goes to the owner.",
         "fb_prompt": "Was this helpful?",
         "cached": "cache ✓",
         "tagline": "answers only from verified notes",
         "understood": "understood as",
         "ai_notice": "You're talking to an AI — answers come only from signed notes.",
+        "privacy": "Questions may be logged anonymously.",
+        "open": "open chat",
+        "close": "close chat",
+        "suggested": "suggested questions",
+        "question": "Your question",
+        "answer": "answer",
+        "decline": "declined",
+        "no_coverage": "no note",
+        "rate_limited": "too fast",
+        "budget": "done for today",
+        "unavailable": "unavailable",
+        "error": "error",
+        "position": "Position",
+        "counter": "Strongest counterargument",
+        "would_change": "What would change it",
     },
     "de": {
         "thinking": "denke nach",
@@ -130,12 +152,28 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "ph": "Frage stellen…",
         "helpful": "hilfreich",
         "unhelpful": "nicht hilfreich",
-        "noted": "Notiert — geht an den Owner.",
+        "thanks": "Danke!",
+        "noted": "Notiert und weitergegeben.",
         "fb_prompt": "War das hilfreich?",
         "cached": "Cache ✓",
         "tagline": "antwortet nur aus geprüften Notizen",
         "understood": "verstanden als",
         "ai_notice": "Du sprichst mit einer KI — Antworten kommen nur aus signierten Notizen.",
+        "privacy": "Fragen können anonym gespeichert werden.",
+        "open": "Chat öffnen",
+        "close": "Chat schließen",
+        "suggested": "Vorschläge",
+        "question": "Deine Frage",
+        "answer": "Antwort",
+        "decline": "abgelehnt",
+        "no_coverage": "keine Notiz",
+        "rate_limited": "zu schnell",
+        "budget": "Tagesgrenze",
+        "unavailable": "nicht erreichbar",
+        "error": "Fehler",
+        "position": "Position",
+        "counter": "Stärkstes Gegenargument",
+        "would_change": "Was daran etwas ändern würde",
     },
 }
 
@@ -158,6 +196,9 @@ def ui_strings(kb: "KnowledgeBase | None", lang: str) -> dict[str, str]:
     elif not base.get("ai_notice"):
         base["ai_notice"] = UI_STRINGS.get(lang, UI_STRINGS["en"]).get(
             "ai_notice") or UI_STRINGS["en"]["ai_notice"]
+    # One deployment, one privacy line: the operator's goes to everybody, and an empty one hides it.
+    if (note := os.environ.get("THINQEE_PRIVACY_NOTE")) is not None:
+        base["privacy"] = note
     return base
 
 

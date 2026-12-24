@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from thinqee import voice
 from thinqee.agents.prompts import load_prompt_text
 from thinqee.agents.schemas import AskResult
 from thinqee.api.app import create_app
@@ -492,6 +493,27 @@ def test_a_visitor_leaves_one_address_their_own(monkeypatch, tmp_path, answer, a
     """The follow-up goes to whatever stands here, signed by the owner."""
     c = _client(monkeypatch, tmp_path, CountingAsk(answer))
     assert c.post("/api/ask", json={"question": "x", "contact_email": address}).status_code == status
+
+
+def test_a_refusal_comes_in_the_language_of_the_page_when_the_question_tells_none(monkeypatch, tmp_path) -> None:
+    """"Preise?" could be asked on any page, so each language keeps its own reply, also in the cache."""
+    def pipeline(question: str, _mode: str = "qa", _page: str | None = None) -> AskResult:
+        spoken = voice.detect_language(question)
+        return AskResult(question=question, verdict="no_coverage", answer=voice.line("no_coverage_line", lang=spoken),
+                         language=spoken)
+
+    c = _client(monkeypatch, tmp_path, pipeline)
+    for lang in ("de", "en", "de-DE"):
+        reply = c.post("/api/ask", json={"question": "Preise?", "lang": lang}).json()
+        assert (reply["answer"], reply["language"]) == (voice.line("no_coverage_line", lang=lang[:2]), lang[:2])
+
+
+def test_a_vote_finds_its_answer_on_a_page_in_another_language(monkeypatch, tmp_path, answer) -> None:
+    client = _client(monkeypatch, tmp_path, CountingAsk(answer))
+    asked = {"question": "Retros?", "lang": "de"}
+    client.post("/api/ask", json=asked)
+    client.post("/api/feedback", json={**asked, "signal": "down"})
+    assert [item["question_text"] for item in client.app.state.queue.pending()] == ["Retros?"]  # type: ignore[attr-defined]
 
 
 def test_a_regional_language_gets_the_lines_of_its_language(monkeypatch, tmp_path, answer) -> None:
