@@ -38,6 +38,9 @@ from thinqee.config import Settings, get_settings
 # neither still works — it just gets a plain free-text box and a machine's phrasing, which is honest.
 DEFAULT_PRIVACY_NOTE = "Questions may be logged anonymously."  # a service notice, not a voice
 
+# Verdicts that are not an answer to the question but a state of the service. Every other one is a 200.
+_STATUS_FOR_VERDICT = {"rate_limited": 429}
+
 
 def _csv(name: str, default: list[str]) -> list[str]:
     raw = os.environ.get(name)
@@ -160,7 +163,10 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
 
         from thinqee.mcp.server import build_mcp_server
 
-        mcp_server = build_mcp_server(ask_fn, persona_name=settings.persona_name)
+        async def ask_over_mcp(question: str, mode: str, request: Request) -> AskResponse:
+            return await answer(AskRequest(question=question, mode=mode), _caller(request))
+
+        mcp_server = build_mcp_server(ask_over_mcp, persona_name=settings.persona_name)
         # Stateless: both tools are single questions, so there is no session worth keeping in memory
         # for an anonymous caller. The Origin check is what the MCP spec asks for (a web page must not
         # drive this endpoint through a visitor's browser); the Host check is off because the server
@@ -220,6 +226,11 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
                 return hit
         return None
 
+    def _caller(request: Request) -> str:
+        """Whom a request counts against in the rate limit. Lives in memory only, never logged."""
+        xff = request.headers.get("x-forwarded-for", "").split(",")[0].strip() if trust_proxy else ""
+        return xff or (request.client.host if request.client else "unknown")
+
     @app.get("/healthz")
     def healthz() -> dict:
         return {"status": "ok", "notes": kb.manifest.note_count, "kb": kb.manifest.kb_commit_sha}
@@ -241,20 +252,14 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
             privacy_note=os.environ.get("THINQEE_PRIVACY_NOTE", DEFAULT_PRIVACY_NOTE),
         )
 
-    @app.post("/api/ask", response_model=AskResponse)
-    async def ask(req: AskRequest, request: Request) -> AskResponse | JSONResponse:
-        # Returns AskResponse normally; a raw JSONResponse on the 429 path (serialization is driven
-        # by response_model=AskResponse either way — the union just keeps the type-checker honest).
-        xff = request.headers.get("x-forwarded-for", "").split(",")[0].strip() if trust_proxy else ""
-        ip = xff or (request.client.host if request.client else "unknown")
-        if not limiter.allow(ip):
+    async def answer(req: AskRequest, caller: str) -> AskResponse:
+        """One question from one caller, through every guard. `/api/ask` and the remote MCP tools both
+        end here, so neither of them is a way around the rate limit or the budget."""
+        if not limiter.allow(caller):
             # Rate-limited before any resolution: nothing was rewritten, so resolved == the sent question.
-            return JSONResponse(
-                status_code=429,
-                content=AskResponse(answer=voice.line("rate_limited", kb, lang=req.lang or "en"),
-                                    verdict="rate_limited", language=req.lang or "en",
-                                    resolved_question=req.question).model_dump(),
-            )
+            return AskResponse(answer=voice.line("rate_limited", kb, lang=req.lang or "en"),
+                               verdict="rate_limited", language=req.lang or "en",
+                               resolved_question=req.question)
 
         # QD1/QD2: resolve a follow-up to a standalone question BEFORE the cache/pipeline, so routing and
         # the cache both see real words. No history AND no context → the pre-QD1 path, byte-identical (no
@@ -305,6 +310,15 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
 
         return await singleflight.run(key_page, compute)
 
+    @app.post("/api/ask", response_model=AskResponse)
+    async def ask(req: AskRequest, request: Request) -> AskResponse | JSONResponse:
+        # Returns AskResponse normally; a raw JSONResponse where the verdict has its own HTTP status
+        # (serialization is driven by response_model=AskResponse either way — the union just keeps the
+        # type-checker honest).
+        resp = await answer(req, _caller(request))
+        status = _STATUS_FOR_VERDICT.get(resp.verdict)
+        return JSONResponse(status_code=status, content=resp.model_dump()) if status else resp
+
     @app.post("/api/feedback")
     def feedback(req: FeedbackRequest, request: Request) -> JSONResponse:
         """One identity-free bit on an *answered* question (Q16): up = a praise counter, down = a
@@ -312,9 +326,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         `/api/ask`, so only real cached answers are ratable and the server — not the client — owns the
         key. Always `{ok: true}` (2xx) except 429; an unknown question or a non-`answer` verdict is a
         silent no-op (no cache oracle beyond what `cached:true` already tells the caller)."""
-        xff = request.headers.get("x-forwarded-for", "").split(",")[0].strip() if trust_proxy else ""
-        ip = xff or (request.client.host if request.client else "unknown")
-        if not feedback_limiter.allow(ip):
+        if not feedback_limiter.allow(_caller(request)):
             return JSONResponse(status_code=429, content={"ok": False})
         hit = _lookup(req.question, req.mode, req.page, req.context)
         if hit is not None and hit.get("verdict") == "answer":

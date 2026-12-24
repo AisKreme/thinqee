@@ -148,3 +148,40 @@ def test_remote_endpoint_refuses_foreign_web_pages(monkeypatch, tmp_path) -> Non
         own = _rpc(client, "tools/list", {}, origin="https://example.eu")
         program = _rpc(client, "tools/list", {})
     assert (foreign.status_code, own.status_code, program.status_code) == (403, 200, 200)
+
+
+def _says(client: TestClient, question: str) -> str:
+    return _tool(client, "ask", {"question": question})["content"][0]["text"]
+
+
+def test_remote_questions_count_against_the_daily_budget(monkeypatch, tmp_path) -> None:
+    from thinqee import voice
+
+    stub = StubAnswer(_answer())
+    with _remote(monkeypatch, tmp_path, stub, THINQEE_DAILY_BUDGET=1) as client:
+        assert "I timebox retros." in _says(client, "first?")
+        assert _says(client, "second?") == voice.line("budget_exhausted", load_kb(FIXTURE))
+    assert stub.modes == ["qa"]  # the second question never reached the model
+
+
+def test_remote_questions_share_rate_limit_and_cache_with_the_api(monkeypatch, tmp_path) -> None:
+    from thinqee import voice
+
+    stub = StubAnswer(_answer())
+    with _remote(monkeypatch, tmp_path, stub, THINQEE_RATE_PER_MIN=0, THINQEE_RATE_BURST=2) as client:
+        client.post("/api/ask", json={"question": "how retros?"})
+        assert "I timebox retros." in _says(client, "how retros?")
+        assert stub.modes == ["qa"]  # answered from the cache the API filled
+        assert _says(client, "a third one?") == voice.line("rate_limited", load_kb(FIXTURE))
+
+
+def test_remote_tools_cap_the_question_length(monkeypatch, tmp_path) -> None:
+    """The API caps a question at 500 characters. An uncapped tool would be the expensive way in."""
+    stub = StubAnswer(_answer())
+    with _remote(monkeypatch, tmp_path, stub) as client:
+        for name, argument in (("ask", "question"), ("perspective", "topic")):
+            assert _tool(client, name, {argument: "x" * 501})["isError"] is True
+            assert _tool(client, name, {argument: ""})["isError"] is True
+        listed = _message(_rpc(client, "tools/list", {}))["result"]["tools"]
+    assert stub.modes == []
+    assert listed[0]["inputSchema"]["properties"]["question"]["maxLength"] == 500  # a client can see it
