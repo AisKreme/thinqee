@@ -238,7 +238,9 @@ def build_owner_router(settings: "Settings", kb, queue, *, gap_fn=None, draft_fn
 
     def _model_unavailable(exc: Exception) -> "HTTPException":
         # Same actionable message the CLI gives — a missing key or the un-installed agents extra.
-        return HTTPException(status_code=503, detail=f"The model backend is unavailable: {exc}")
+        from thinqee.agents.trouble import explain
+
+        return HTTPException(status_code=503, detail=explain(exc) or f"The model backend is unavailable: {exc}")
 
     @router.post("/interview/questions")
     def interview_questions(body: _InterviewQuestion) -> dict:

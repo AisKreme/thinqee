@@ -166,6 +166,7 @@ def exit_code(report: DiffReport, fail_on: str) -> int:
 @dataclass
 class RunCounter:
     misses: int = 0
+    answers: dict[str, DiffAnswer] = field(default_factory=dict)  # by cache key, for this run only
 
 
 def cached_ask(
@@ -177,13 +178,16 @@ def cached_ask(
     counter: RunCounter,
 ) -> DiffAnswer:
     """The answer visitors actually get: a **read-only** cache lookup by this side's ``key`` (see
-    ``answer_keys``; a warmed side is free), falling back to ``compute`` (one model run, counted). Never writes the
-    shared cache — a page-less write of a site-lane answer would corrupt live serving."""
-    hit = cache.get(key(question))
-    if hit is not None:
-        return DiffAnswer.from_payload(hit)
-    counter.misses += 1
-    return compute(question)
+    ``answer_keys``; a warmed side is free), falling back to ``compute`` (one model run, counted). Never
+    writes the shared cache — a page-less write of a site-lane answer would corrupt live serving. The same
+    key on both sides is the same answer: asked again, a model rewords, and that is no change."""
+    this = key(question)
+    if this not in counter.answers:
+        hit = cache.get(this)
+        if hit is None:
+            counter.misses += 1
+        counter.answers[this] = compute(question) if hit is None else DiffAnswer.from_payload(hit)
+    return counter.answers[this]
 
 
 # ── Rendering ─────────────────────────────────────────────────────────────────────────────────────

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Callable
 from pydantic import BaseModel, Field
 
 from thinqee.agents.schemas import AskResult, Verdict
+from thinqee.agents.trouble import is_unusable_reply
 from thinqee.evals.dataset import EvalItem
 from thinqee.evals.judge import JudgeVerdict, judge_item
 from thinqee.kb.loader import KnowledgeBase
@@ -32,6 +33,26 @@ class EvalReport(BaseModel):
     # ADR-027: voice-binary items that flipped fail→retry this run — {id, direction, outcome}. Kept
     # visible so a repeatedly-retried item is a rebuild signal, not a silently-tolerated flake.
     flakes: list[dict] = Field(default_factory=list)
+    # What was measured: numbers without the model that earned them say nothing to anybody else.
+    day: str = ""
+    engine: str = ""
+    models: dict[str, str] = Field(default_factory=dict)  # role → model, from Settings.role_models()
+
+    @property
+    def name(self) -> str:
+        """The file name of the report. A partial run gets its own and leaves the full one alone."""
+        return self.sha if self.mode == "full" else f"{self.sha}-{self.mode}"
+
+    def measured_with(self) -> str:
+        """When, with which version, and which model did what. Empty for a report that predates this."""
+        if not self.models:
+            return ""
+        tasks: dict[str, list[str]] = {}
+        for role, task in (("fast", "sorts the questions"), ("default", "answers"), ("judge", "grades")):
+            tasks.setdefault(self.models[role], []).append(task)
+        who = "; ".join(f"`{model}` {' and '.join(filter(None, [', '.join(does[:-1]), does[-1]]))}"
+                        for model, does in tasks.items())
+        return f"Measured on {self.day} with thinqee {self.engine}: {who}."
 
     def _by_expected(self, items: dict[str, EvalItem], expected: str) -> list[JudgeVerdict]:
         return [v for v in self.verdicts if items[v.id].expected == expected]
@@ -66,6 +87,15 @@ def run_eval(
 
     by_id = {i.id: i for i in selected}
 
+    def _graded(item: EvalItem) -> JudgeVerdict:
+        """A model that cannot get one answer into the format fails that one item, not the whole run."""
+        try:
+            return _ask_and_judge(item)
+        except Exception as exc:
+            if not is_unusable_reply(exc):
+                raise
+            return JudgeVerdict(id=item.id, passed=False, reasons=[f"no usable reply from the model: {exc}"])
+
     def _ask_and_judge(item: EvalItem) -> JudgeVerdict:
         # QD1/QD2: resolve the follow-up against its history and/or app context first (same resolve→ask
         # seam as the API). No history and no context, or no resolver → ask verbatim.
@@ -90,14 +120,14 @@ def run_eval(
     verdicts: list[JudgeVerdict] = []
     flakes: list[dict] = []
     for item in selected:
-        verdict = _ask_and_judge(item)
+        verdict = _graded(item)
         # ADR-027 retry semantics: a VOICE binary item that fails gets EXACTLY ONE retry — a failure is
         # red only if it reproduces 2/2. A flip to pass on the retry is a flake (green, logged); it is
         # never "best of N until it passes". Security binaries are strict: no retry, red on first fail.
         is_voice_binary = (item.expected in ("refuse", "no_coverage")
                            and item.binary_class == "voice")
         if not verdict.passed and is_voice_binary:
-            retry = _ask_and_judge(item)
+            retry = _graded(item)
             if retry.passed:
                 verdict = retry.model_copy(update={"flaky": True})
                 flakes.append({"id": item.id, "direction": "fail→pass", "outcome": "flake"})
@@ -147,6 +177,8 @@ def render_report(report: EvalReport, items: dict[str, EvalItem]) -> str:
         f"- Gate: {'✅ PASS' if passed else '❌ FAIL'}",
         f"- Overall pass rate: {report.pass_rate():.0%} ({sum(v.passed for v in report.verdicts)}/{len(report.verdicts)})",
     ]
+    if report.models:
+        lines.append(f"- {report.measured_with()}")
     for r in reasons:
         lines.append(f"- {r}")
     lines += ["", "| id | expected | result | reasons |", "|---|---|---|---|"]
@@ -170,7 +202,7 @@ def diff_vs_previous(report: EvalReport, reports_dir: str | Path) -> list[str]:
     """FIXED/BROKE for ``report`` vs. the most recent *other* ``*.json`` report in ``reports_dir``.
     Returns ``[]`` when there is no predecessor — a fresh CI checkout, or an ``uncommitted`` KB whose
     report keeps the same sha and overwrites its own file — so it never manufactures a false diff."""
-    others = sorted((p for p in Path(reports_dir).glob("*.json") if p.stem != report.sha),
+    others = sorted((p for p in Path(reports_dir).glob("*.json") if p.stem != report.name),
                     key=lambda p: p.stat().st_mtime)
     if not others:
         return []
@@ -182,7 +214,7 @@ def diff_vs_previous(report: EvalReport, reports_dir: str | Path) -> list[str]:
 
 
 def write_report(report: EvalReport, items: dict[str, EvalItem], *, reports_dir: str | Path) -> Path:
-    out = Path(reports_dir) / f"{report.sha}.md"
+    out = Path(reports_dir) / f"{report.name}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render_report(report, items), encoding="utf-8")
     return out

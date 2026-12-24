@@ -181,6 +181,15 @@ def test_numbers_render_and_insert() -> None:
     assert "Refusals held" in updated and "old" not in updated
 
 
+def test_a_rate_is_only_given_for_what_was_asked() -> None:
+    """An eval set without a single question to answer boasted "Answer pass rate: 100%"."""
+    items = load_eval_set(EVALSET)
+    for expected, line in (("answer", "Answer pass rate"), ("refuse", "Refusals held")):
+        others = [i for i in items if i.expected != expected]
+        assert line in render_numbers(*run_eval(items, _kb(), ask_fn=_stub_ask(items)))
+        assert line not in render_numbers(*run_eval(others, _kb(), ask_fn=_stub_ask(items)))
+
+
 def test_diff_reports_flags_changes() -> None:
     kb = _kb()
     items = load_eval_set(EVALSET)

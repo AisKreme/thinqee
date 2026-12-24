@@ -152,6 +152,18 @@ def test_cached_side_makes_no_compute_call() -> None:
     assert miss.text == "computed" and calls == ["q"] and counter.misses == 1
 
 
+def test_two_sides_with_the_same_notes_ask_once() -> None:
+    """A commit that touched no note was asked twice, and a model rewords: a change where there is none."""
+    texts = iter(["Said once.", "Said differently."])
+    counter = RunCounter()
+
+    def ask(q: str) -> DiffAnswer:
+        return cached_ask(q, cache=_FakeCache({}), key="{}@same-kb".format, counter=counter,
+                          compute=lambda _: DiffAnswer("answer", (), next(texts)))
+
+    assert run_diff(["q"], ask, ask).changed() == [] and counter.misses == 1
+
+
 # ── git materialization ───────────────────────────────────────────────────────────────────────────
 def test_resolve_workspace_outside_repo_raises_clear_error(tmp_path: Path) -> None:
     with pytest.raises(DiffError) as e:

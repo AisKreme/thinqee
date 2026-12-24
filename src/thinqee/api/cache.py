@@ -65,7 +65,7 @@ def answer_keys(settings: "Settings", kb: "KnowledgeBase") -> Callable[..., str]
     prompts = [load_prompt_text(name, override_dir=settings.prompts_dir)
                for name in ("gatekeeper", "persona_contract", "perspective")]
     content = hashlib.sha256("\x1f".join([kb.fingerprint(), *prompts]).encode("utf-8")).hexdigest()
-    asked = (settings.model_id, settings.reasoning_effort, settings.temperature,
+    asked = (settings.model_id, settings.for_fast().model_id, settings.reasoning_effort, settings.temperature,
              settings.max_output_tokens, settings.output_mode)
     for_deployment = partial(cache_key, kb_sha=content, prompt_version=settings.prompt_version,
                              model_id=repr(asked))

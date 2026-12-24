@@ -227,6 +227,15 @@ tables scroll by themselves, no longer the whole page.
 
 The widget, the favicon and the studio wear the face of your persona, also when the server is started from
 another folder. A `faces.json` with a mistake used to take the widget away without a word. The log says why.
+A model that doesn't answer is explained in one sentence that names the setting to look at, in every command,
+in the console and in the server's log. A wrong key used to end in 450 lines of traceback.
+
+`thinqee eval`, `diff` and `queue followup` sort the questions with `AI_MODEL_FAST` now, like the server. The
+gate graded refusals that visitors never got. Changing `AI_MODEL_FAST` also starts a fresh cache. One reply
+the model cannot get into the format fails that question and no longer the whole run. The numbers name the
+version and the models, a partial run doesn't replace them, and an eval set without questions to answer no
+longer claims 100%. `diff` asks once where both sides have the same notes.
+
 `thinqee face preview` showed the engine's face, whatever was in your workspace. It shows yours, and names a
 port that is taken.
 

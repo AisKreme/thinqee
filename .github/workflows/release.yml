@@ -1,7 +1,8 @@
 name: release
 
-# Tag-triggered release. The eval gate guards releases, not only merges: a red gate blocks the
-# publish. The actual PyPI upload runs only where a PYPI_API_TOKEN secret is configured.
+# Tag-triggered release. A red test or a gate that no longer catches a broken refusal blocks the publish.
+# The eval gate itself needs a model: run `thinqee eval` and `thinqee report` before tagging. The actual
+# PyPI upload runs only where a PYPI_API_TOKEN secret is configured.
 on:
   push:
     tags: ["v*"]

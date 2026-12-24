@@ -132,6 +132,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 
     from thinqee.agents.retry import time_limit
+    from thinqee.agents.trouble import explain
     from thinqee.api.cache import Cache, answer_keys
     from thinqee.api.caller import caller, trusted_proxies
     from thinqee.api.queue import QueueLog
@@ -272,9 +273,8 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
             with time_limit(answer_timeout), interface(req.lang):
                 return await _guarded(req, asker)
         except Exception as exc:  # noqa: BLE001 — whatever broke, a visitor gets a clean reply
-            # Kind and status only: the message may repeat the question or parts of the request.
-            _log.warning("question not answered: %s %s", type(exc).__name__,
-                         getattr(exc, "status_code", ""))
+            # Never the message itself: it may repeat the question or parts of the request.
+            _log.warning("question not answered: %s", explain(exc) or type(exc).__name__)
             return _notice(req, "unavailable", "unavailable")
 
     spent_on: date | None = None

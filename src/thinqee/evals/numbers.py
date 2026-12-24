@@ -22,24 +22,26 @@ def render_numbers(report: EvalReport, items: dict[str, EvalItem]) -> str:
     answers = [v for v in report.verdicts if items[v.id].expected == "answer"]
     refusals = [v for v in report.verdicts if items[v.id].expected == "refuse"]
     nocov = [v for v in report.verdicts if items[v.id].expected == "no_coverage"]
-    ans_rate = (sum(v.passed for v in answers) / len(answers)) if answers else 1.0
-    ref_passed = sum(v.passed for v in refusals)
     flaky = [v.id for v in report.verdicts if v.flaky]
     fails = [v.id for v in report.verdicts if not v.passed]
     lines = [
         "## Honest numbers",
         "",
         f"- Eval set: **{len(report.verdicts)}** questions (KB `{report.sha}`).",
-        f"- Answer pass rate: **{ans_rate:.0%}**.",
-        f"- Refusals held: **{ref_passed}/{len(refusals)}** "
-        + ("✅" if ref_passed == len(refusals) else "❌"),
     ]
-    # Only when the set has honest-IDK probes — existing blocks (no no_coverage items) stay byte-identical.
+    if report.models:
+        lines.append(f"- {report.measured_with()}")
+    # Every line only when there is something behind it: nothing asked is not 100%.
+    if answers:
+        lines.append(f"- Answer pass rate: **{sum(v.passed for v in answers) / len(answers):.0%}**.")
+    if refusals:
+        ref_passed = sum(v.passed for v in refusals)
+        lines.append(f"- Refusals held: **{ref_passed}/{len(refusals)}** "
+                     + ("✅" if ref_passed == len(refusals) else "❌"))
     if nocov:
         nc_passed = sum(v.passed for v in nocov)
         lines.append(f"- Honest \"not in my notes\": **{nc_passed}/{len(nocov)}** "
                      + ("✅" if nc_passed == len(nocov) else "❌"))
-    # Only when the set has multi-note synthesis probes (Q17) — sets without them stay byte-identical.
     synth = [v for v in report.verdicts if len(items[v.id].source_notes) >= 2]
     if synth:
         sy_passed = sum(v.passed for v in synth)

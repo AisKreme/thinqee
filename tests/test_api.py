@@ -123,6 +123,22 @@ def test_cache_key_changes_on_any_component() -> None:
     assert normalize_question("  Hello,  World!! ") == "hello,  world".replace("  ", " ")
 
 
+@pytest.mark.parametrize("setting", [
+    {"AI_MODEL": "mistral:other"}, {"AI_MODEL_FAST": "mistral:other"}, {"AI_REASONING_EFFORT": "none"},
+    {"AI_TEMPERATURE": "0.4"}, {"AI_MAX_OUTPUT_TOKENS": "300"}, {"AI_OUTPUT_MODE": "json_schema"},
+], ids=lambda setting: next(iter(setting)))
+def test_an_answer_is_not_reused_once_the_model_is_asked_differently(monkeypatch, setting) -> None:
+    from thinqee.api.cache import answer_keys
+
+    kb = load_kb(FIXTURE, persona_name="qee")
+    for name, value in {"PERSONA_NAME": "qee", "AI_MODEL": "mistral:main", "AI_BASE_URL": ""}.items():
+        monkeypatch.setenv(name, value)
+    before = answer_keys(get_settings(FIXTURE), kb)("q")
+    for name, value in setting.items():
+        monkeypatch.setenv(name, value)
+    assert answer_keys(get_settings(FIXTURE), kb)("q") != before
+
+
 def test_cache_key_context_separates_and_is_noop_when_absent() -> None:
     """QD2 (ADR-028, owner note 2): absent context keys byte-identically to the pre-QD2 path; a set
     context makes the key distinct; SAME context = same key, DIFFERENT context = different key. Frozen so

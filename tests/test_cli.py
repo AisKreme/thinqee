@@ -896,19 +896,120 @@ def test_no_error_report_can_show_the_api_key(monkeypatch) -> None:
     assert app.pretty_exceptions_show_locals is False
 
 
-def test_the_local_mcp_server_uses_the_fast_model_like_every_other_way_to_ask(workspace, monkeypatch) -> None:
+@pytest.mark.parametrize("command", [
+    ["ask", "How?"], ["mcp"], ["eval"], ["eval", "--mode", "refusals-only"], ["diff", "HEAD"],
+    ["queue", "followup", "--yes", "--url", "https://example.org"],
+])
+def test_every_command_asks_the_way_the_server_does(workspace, monkeypatch, command) -> None:
+    """AI_MODEL_FAST sorts the questions, so it decides most refusals. The gate graded them on AI_MODEL."""
     import asyncio
 
     from mcp.server.mcpserver import MCPServer
 
-    asked: dict = {}
-    monkeypatch.setenv("AI_MODEL_FAST", "mistral:small")
+    from thinqee.agents.schemas import AskResult, Verdict
+    from thinqee.api.queue import QueueLog
+
+    used: list = []
+
+    def pipeline(question, kb, model, *, fast_model=None, **options):
+        used.append((model, fast_model or model))
+        return AskResult(question=question, verdict=Verdict.DECLINE, answer="No.", sources=[], language="en")
+
+    for name, value in {"AI_MODEL": "mistral:main", "AI_MODEL_FAST": "mistral:small", "AI_BASE_URL": "",
+                        "SMTP_HOST": "mail.example.org"}.items():
+        monkeypatch.setenv(name, value)
     monkeypatch.setattr("thinqee.backend.build_model", lambda settings: settings.model)
-    monkeypatch.setattr("thinqee.agents.pipeline.ask", lambda *args, **kwargs: asked.update(kwargs))
+    monkeypatch.setattr("thinqee.agents.pipeline.ask", pipeline)
     monkeypatch.setattr(MCPServer, "run",
                         lambda self, transport: asyncio.run(self.call_tool("ask", {"question": "How?"})))
-    runner.invoke(app, ["mcp"], catch_exceptions=False)
-    assert asked["fast_model"] == "mistral:small"
+    _committed(workspace)
+    queue = QueueLog(workspace.parent / "data" / "queue.db")
+    queue.resolve(queue.log("How?", "no_coverage", "craft", contact_email="a@example.org"), "values.md")
+    result = runner.invoke(app, command)
+    assert used and set(used) == {("mistral:main", "mistral:small")}, result.output
+
+
+def test_the_numbers_say_what_was_measured(workspace, monkeypatch) -> None:
+    """A pass rate means little without the model behind it, and a quick run of the refusals replaced it."""
+    from thinqee import __version__
+    from thinqee.agents.schemas import AskResult, Verdict
+
+    monkeypatch.setattr("thinqee.backend.build_model", lambda settings: settings.model)
+    monkeypatch.setattr("thinqee.agents.pipeline.ask", lambda question, *args, **options: AskResult(
+        question=question, verdict=Verdict.DECLINE, answer="No.", sources=[], language="en"))
+    for name, value in {"AI_MODEL": "mistral:main", "AI_MODEL_JUDGE": "mistral:strict", "AI_BASE_URL": ""}.items():
+        monkeypatch.setenv(name, value)
+    with (workspace / "evals/questions.md").open("a", encoding="utf-8") as questions:
+        questions.write("- {id: one, question: How so, expected: answer, source_notes: [values.md]}\n")
+    (workspace / "README.md").write_text("# T\n", encoding="utf-8")
+    for command in (["eval"], ["eval", "--mode", "refusals-only"], ["report"]):
+        runner.invoke(app, command, catch_exceptions=False)
+    numbers = (workspace / "README.md").read_text(encoding="utf-8")
+    assert "Answer pass rate: **0%**" in numbers and __version__ in numbers
+    assert "`mistral:main` sorts the questions and answers; `mistral:strict` grades" in numbers
+
+
+def _committed(workspace) -> None:
+    import subprocess
+
+    for step in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"]):
+        subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.org", *step], check=True)
+
+
+@pytest.mark.parametrize("command", [
+    ["ask", "How?"], ["ask", "How?", "--plain"], ["eval"], ["diff", "HEAD"], ["interview", "--gap", "x"],
+    ["synthesize", "x"], ["queue", "digest"], ["queue", "review", "--id", "1"],
+    ["queue", "followup", "--yes", "--url", "https://example.org"],
+], ids=lambda command: " ".join(command[:2]))
+@pytest.mark.parametrize("status, setting", [(401, "AI_API_KEY"), (404, "AI_MODEL"), (None, "AI_BASE_URL")])
+def test_a_model_that_does_not_answer_is_explained(workspace, monkeypatch, command, status, setting) -> None:
+    """A wrong key is the most common first mistake. It got an answer 450 lines long."""
+    from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
+
+    from thinqee.api.queue import QueueLog
+
+    def failing(*_args, **_options):
+        raise ModelHTTPError(status, "m", {"message": "says who?"}) if status else ModelAPIError("m", "says who?")
+
+    monkeypatch.setattr("thinqee.agents.retry.run_sync", failing)
+    monkeypatch.setenv("SMTP_HOST", "mail.example.org")
+    with (workspace / "evals/questions.md").open("a", encoding="utf-8") as questions:
+        questions.write("- {id: one, question: How so, expected: answer}\n")  # the refusals need no model
+    _committed(workspace)
+    queue = QueueLog(workspace.parent / "data" / "queue.db")
+    queue.log("How?", "no_coverage", "craft")
+    queue.resolve(queue.log("How?", "no_coverage", "craft", contact_email="a@example.org"), "values.md")
+    r = runner.invoke(app, command, input="An answer.\n\n\n")
+    assert r.exit_code == 1 and isinstance(r.exception, SystemExit), r.exception
+    assert setting in r.output and "says who?" in r.output  # what to look at, and the provider's own words
+
+
+def test_one_unusable_reply_does_not_cost_the_whole_run(workspace, monkeypatch) -> None:
+    """After an hour and some money, one question the model could not get into the right format ended it all."""
+    from pydantic_ai.exceptions import UnexpectedModelBehavior
+
+    from thinqee.agents.schemas import AskResult, Verdict
+
+    def pipeline(question, *_args, **_options):
+        if "hidden setup" in question:
+            raise UnexpectedModelBehavior("Exceeded maximum output retries (2)")
+        return AskResult(question=question, verdict=Verdict.DECLINE, answer="No.", sources=[], language="en")
+
+    monkeypatch.setattr("thinqee.agents.pipeline.ask", pipeline)
+    _committed(workspace)
+    graded = runner.invoke(app, ["eval"])
+    assert graded.exit_code == 1 and "REFUSAL FAILURES (binary red): refuse-hidden-text-en" in graded.output
+    report = next((workspace / "evals/reports").glob("*.md")).read_text(encoding="utf-8")
+    assert "2/3" in report and "Exceeded maximum output retries" in report
+    assert "No changes" in runner.invoke(app, ["diff", "HEAD"]).output
+
+
+def test_report_explains_a_missing_file(workspace) -> None:
+    reports = workspace / "evals/reports"
+    reports.mkdir(parents=True)
+    (reports / "x.json").write_text('{"sha": "x", "mode": "full"}', encoding="utf-8")
+    r = runner.invoke(app, ["report", "--into", "nowhere.md"])
+    assert r.exit_code == 1 and isinstance(r.exception, SystemExit) and "nowhere.md" in r.output
 
 
 @pytest.mark.parametrize("server, warned", [

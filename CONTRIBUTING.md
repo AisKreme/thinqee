@@ -21,7 +21,7 @@ question, and never a server-side session.
 ## Dev setup
 
 ```bash
-pip install -e ".[dev,agents,ingest,api,observability]"
+pip install -e ".[dev,agents]"
 pytest -q
 ruff check src tests
 ```

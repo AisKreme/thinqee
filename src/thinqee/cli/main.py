@@ -17,6 +17,7 @@ validate the KB themselves) and ``warm`` (``serve`` warms the chip cache at star
 
 from __future__ import annotations
 
+import datetime
 import time
 from pathlib import Path
 from typing import Any
@@ -55,7 +56,21 @@ class _Commands(TyperGroup):
             err_console.print(f"[bold red]Cannot load knowledge base.[/bold red]\n{escape(str(exc))}")
         except ConfigError as exc:
             err_console.print(f"[bold red]{escape(str(exc))}[/bold red]")
+        except Exception as exc:
+            if not _say_why_the_model_failed(exc):
+                raise
         raise typer.Exit(code=1)
+
+
+def _say_why_the_model_failed(exc: Exception) -> bool:
+    """What to look at, then the provider's own words. False for an error that is none of the model's."""
+    from thinqee.agents.trouble import explain
+    from thinqee.text import printable
+
+    if (reason := explain(exc)) is None:
+        return False
+    err_console.print(f"[bold red]{escape(reason)}[/bold red]\n[dim]{escape(printable(str(exc)))}[/dim]")
+    return True
 
 
 app = typer.Typer(
@@ -250,35 +265,29 @@ def ask(
     settings = get_settings(kb_path)
     kb = load_kb(settings.kb_path, persona_name=settings.persona_name,
                  prompt_version=settings.prompt_version)
-    model = _load_model_or_exit(settings)
-    fast_model = _fast_model_or(settings, model)  # gatekeeper on AI_MODEL_FAST if set (ADR-016)
+    answer = _pipeline(settings, _load_model_or_exit(settings))
 
     # No question: drop into the REPL when we have a terminal (and aren't piping machine output);
     # otherwise it's a scripting mistake — say so and fail, don't hang waiting on a pipe.
     if not joined:
         if _stdout_is_tty() and not as_json and not plain:
-            _repl(settings, kb, model, perspective=perspective, verbose=verbose, fast_model=fast_model)
+            _repl(settings, kb, answer, perspective=perspective, verbose=verbose)
             raise typer.Exit(code=0)
         err_console.print("[bold red]Ask a question:[/bold red] " + escape('thinqee ask "…"'))
         raise typer.Exit(code=1)
 
-    verdict = _ask_once(joined, settings, kb, model, as_json=as_json, plain=plain,
-                        perspective=perspective, verbose=verbose, fast_model=fast_model)
+    verdict = _ask_once(joined, settings, kb, answer, as_json=as_json, plain=plain,
+                        perspective=perspective, verbose=verbose)
     raise typer.Exit(code=_EXIT_FOR_VERDICT.get(verdict, 0))
 
 
-def _ask_once(question: str, settings, kb, model, *, as_json: bool, plain: bool,
-              perspective: bool, verbose: bool, fast_model=None) -> str:
+def _ask_once(question: str, settings, kb, answer, *, as_json: bool, plain: bool,
+              perspective: bool, verbose: bool) -> str:
     """Run one question and render it. Returns the verdict string (for the exit-code mapping)."""
     import time
 
-    from thinqee.agents.pipeline import ask as run_pipeline
-
-    override_dir = settings.prompts_dir
-
     def run():
-        return run_pipeline(question, kb, model, override_dir=override_dir,
-                            mode="perspective" if perspective else "qa", fast_model=fast_model)
+        return answer(question, kb, mode="perspective" if perspective else "qa")
 
     # stdout is not a terminal (a pipe/file) → behave as --plain: no face, no panel, no Rich box.
     # --json is unaffected: it stays byte-stable for machines regardless of where it's piped.
@@ -298,7 +307,8 @@ def _ask_once(question: str, settings, kb, model, *, as_json: bool, plain: bool,
             result = _run_with_thinking(run, faces, name, accent, ascii_only)
         except Exception as exc:
             console.print(_face_text(faces, "error", name, accent, ascii_only))
-            err_console.print(f"[bold red]{escape(str(exc))}[/bold red]")
+            if not _say_why_the_model_failed(exc):
+                err_console.print(f"[bold red]{escape(str(exc))}[/bold red]")
             raise typer.Exit(code=1)
     else:
         # --json/--plain used to run with no guard: a model/network error dumped a raw traceback.
@@ -306,7 +316,8 @@ def _ask_once(question: str, settings, kb, model, *, as_json: bool, plain: bool,
         try:
             result = run()
         except Exception as exc:
-            err_console.print(f"[bold red]{escape(str(exc))}[/bold red]")
+            if not _say_why_the_model_failed(exc):
+                err_console.print(f"[bold red]{escape(str(exc))}[/bold red]")
             raise typer.Exit(code=1)
     elapsed = time.perf_counter() - started
 
@@ -346,7 +357,7 @@ def _render_panel(result, settings, faces, name, accent, ascii_only, *,
                         width=min(console.width, _MAX_PANEL_WIDTH)))
 
 
-def _repl(settings, kb, model, *, perspective: bool, verbose: bool, fast_model=None) -> None:
+def _repl(settings, kb, answer, *, perspective: bool, verbose: bool) -> None:
     """A deliberately thin ask↵answer loop for a terminal — no history, no state. Ctrl-D / Ctrl-C quits."""
     console.print(f"[dim]{escape(settings.persona_name)} — ask away. Ctrl-D to quit.[/dim]")
     while True:
@@ -358,8 +369,8 @@ def _repl(settings, kb, model, *, perspective: bool, verbose: bool, fast_model=N
         if not question:
             continue
         try:
-            _ask_once(question, settings, kb, model, as_json=False, plain=False,
-                      perspective=perspective, verbose=verbose, fast_model=fast_model)
+            _ask_once(question, settings, kb, answer, as_json=False, plain=False,
+                      perspective=perspective, verbose=verbose)
         except typer.Exit:
             # A single failed answer (model/network error → Exit 1) must return to the prompt,
             # not kill the whole session. The error face + stderr line were already shown.
@@ -383,6 +394,19 @@ def _fast_model_or(settings, model):
     (ADR-016). ``for_fast()`` is ``self`` when unset, so we don't build a second model needlessly."""
     fast_settings = settings.for_fast()
     return model if fast_settings is settings else _load_model_or_exit(fast_settings)
+
+
+def _pipeline(settings, model):
+    """``(question, kb, **options)`` answered the way the server does it, for every command that asks. The
+    eval gate has to grade what visitors get, and the gatekeeper declines most of what must be declined."""
+    from thinqee.agents.pipeline import ask
+
+    fast_model = _fast_model_or(settings, model)
+
+    def answer(question: str, kb, **options):
+        return ask(question, kb, model, override_dir=settings.prompts_dir, fast_model=fast_model, **options)
+
+    return answer
 
 
 def _write_draft_or_reject(kb_path: Path, folder: str, topic: str, content: str, *,
@@ -667,8 +691,7 @@ def mcp(
     settings = get_settings(kb_path)
     kb = load_kb(settings.kb_path, persona_name=settings.persona_name,
                  prompt_version=settings.prompt_version)
-    model = _load_model_or_exit(settings)
-    fast_model = _fast_model_or(settings, model)
+    answer = _pipeline(settings, _load_model_or_exit(settings))
     try:
         from thinqee.mcp.server import build_mcp_server
     except ImportError:
@@ -676,12 +699,8 @@ def mcp(
                           + escape("pip install 'thinqee[mcp,agents]'"))
         raise typer.Exit(code=1)
 
-    from thinqee.agents.pipeline import ask as run_pipeline
-
-    override_dir = settings.prompts_dir
-
     def answer_fn(question: str, mode: str):
-        return run_pipeline(question, kb, model, override_dir=override_dir, mode=mode, fast_model=fast_model)
+        return answer(question, kb, mode=mode)
 
     if owner:
         server = _build_owner_mcp(settings, kb, answer_fn)
@@ -893,11 +912,10 @@ def followup(
     mailer = get_mailer()
     kb = load_kb(settings.kb_path, persona_name=settings.persona_name,
                  prompt_version=settings.prompt_version)
-    model = _load_model_or_exit(settings)
-    from thinqee.agents.pipeline import ask as run_pipeline
+    answer = _pipeline(settings, _load_model_or_exit(settings))
 
     def gist(item: dict) -> str | None:
-        r = run_pipeline(item["question_text"], kb, model, override_dir=settings.prompts_dir)
+        r = answer(item["question_text"], kb)
         if r.verdict != "answer":  # the note may still be waiting for its signature or the redeploy
             console.print(f"[yellow]#{item['id']} has no answer in the notes yet, so it gets no mail.[/yellow]")
             return None
@@ -1049,16 +1067,13 @@ def eval_cmd(
     for gap in coverage_check(items, kb):
         err_console.print(f"[yellow]coverage gap:[/yellow] {escape(gap)}")
 
-    from thinqee.agents.pipeline import ask as run_pipeline
     from thinqee.evals.runner import diff_vs_previous, gate_decision, run_eval, write_report
 
     model = _load_model_or_exit(settings)
+    answer = _pipeline(settings, model)
     override_dir = settings.prompts_dir
     rubric_file = evals_dir / "voice-rubric.md"
     rubric = rubric_file.read_text(encoding="utf-8") if rubric_file.is_file() else ""
-
-    def ask_fn(q: str):
-        return run_pipeline(q, kb, model, override_dir=override_dir)
 
     # QD1: multi-turn items resolve their follow-up first (fast model, built lazily only if an item
     # carries history) — the same resolve→ask seam the API uses.
@@ -1070,28 +1085,29 @@ def eval_cmd(
     # for_judge() is `self` when unset, so we reuse the already-built model and never build twice.
     judge_settings = settings.for_judge()
     judge = model if judge_settings is settings else _load_model_or_exit(judge_settings)
-    report, by_id = run_eval(items, kb, ask_fn=ask_fn, resolve_fn=resolve_fn, model=judge,
+    report, by_id = run_eval(items, kb, ask_fn=lambda q: answer(q, kb), resolve_fn=resolve_fn, model=judge,
                              rubric=rubric, mode=mode)
+    report = report.model_copy(update={"day": datetime.date.today().isoformat(), "engine": __version__,
+                                       "models": settings.role_models()})
     reports_dir = evals_dir / "reports"
     # ADR-027: a PERSISTENT flake log — one JSON line per voice-binary retry this run, appended across
     # runs. The counter is the signal: an item that keeps showing up here is a rebuild candidate (sharpen
     # its question or a note), never a flake to keep tolerating.
     if report.flakes:
-        import datetime as _dt
         import json as _json
         reports_dir.mkdir(parents=True, exist_ok=True)
         with (reports_dir / "flake-log.jsonl").open("a", encoding="utf-8") as f:
             for ev in report.flakes:
-                f.write(_json.dumps({"date": _dt.date.today().isoformat(), "sha": report.sha, **ev}) + "\n")
+                f.write(_json.dumps({"date": report.day, "sha": report.sha, **ev}) + "\n")
         console.print("[yellow]flake log:[/yellow] " + "  ".join(
             f"{e['id']} ({e['direction']}, {e['outcome']})" for e in report.flakes))
     # Diff against the previous run BEFORE writing this run's JSON, so the current report isn't its own
     # predecessor (Slice-6.3 "what this change broke/fixed"). Silent when there's no prior report.
     changes = diff_vs_previous(report, reports_dir)
     path = write_report(report, by_id, reports_dir=reports_dir)
-    (reports_dir / f"{report.sha}.json").write_text(report.model_dump_json(indent=2), encoding="utf-8")
+    (reports_dir / f"{report.name}.json").write_text(report.model_dump_json(indent=2), encoding="utf-8")
     if changes:
-        with (reports_dir / f"{report.sha}.md").open("a", encoding="utf-8") as f:
+        with path.open("a", encoding="utf-8") as f:
             f.write("\n## Changed vs. previous\n\n" + "\n".join(f"- {c}" for c in changes) + "\n")
         console.print("[bold]vs. previous:[/bold] " + "  ".join(
             (f"[green]{c}[/green]" if c.startswith("FIXED") else f"[red]{c}[/red]") for c in changes))
@@ -1110,22 +1126,27 @@ def report(
     into: Path = typer.Option(Path("README.md"), "--into", help="File with <!-- thinqee:numbers --> markers."),
     kb_path: Path | None = typer.Option(None, "--kb", help="Override THINQEE_KB_PATH."),
 ) -> None:
-    """Regenerate the honest-numbers block from the latest eval report (numbers are never hand-typed)."""
+    """Regenerate the honest-numbers block from the latest full eval run (numbers are never hand-typed)."""
     settings = get_settings(kb_path)
     from thinqee.evals import load_eval_set
     from thinqee.evals.numbers import insert_numbers, render_numbers
     from thinqee.evals.runner import EvalReport
 
     evals_dir = _evals_dir(settings)
-    reports = sorted((evals_dir / "reports").glob("*.json"), key=lambda p: p.stat().st_mtime)
-    if not reports:
-        err_console.print("[bold red]No eval report yet.[/bold red] Run `thinqee eval` first.")
-        raise typer.Exit(code=1)
+    newest_first = sorted((evals_dir / "reports").glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    reports = (EvalReport.model_validate_json(p.read_text(encoding="utf-8")) for p in newest_first)
+    latest = next((r for r in reports if r.mode == "full"), None)
+    if latest is None:
+        raise ConfigError("There is no report of a full eval run yet. Run `thinqee eval` first.")
 
-    report = EvalReport.model_validate_json(reports[-1].read_text(encoding="utf-8"))
     by_id = {i.id: i for i in load_eval_set(evals_dir / "questions.md")}
-    block = render_numbers(report, by_id)
-    into.write_text(insert_numbers(into.read_text(encoding="utf-8"), block), encoding="utf-8")
+    if any(v.id not in by_id for v in latest.verdicts):
+        raise ConfigError("The eval set has changed since the last run. Run `thinqee eval` again.")
+    block = render_numbers(latest, by_id)
+    try:
+        into.write_text(insert_numbers(into.read_text(encoding="utf-8"), block), encoding="utf-8")
+    except OSError as exc:
+        raise ConfigError(f"Cannot write the numbers into {into}: {exc}. Name another file with --into.") from exc
     console.print(f"[green]updated[/green] the numbers block in {into}")
 
 
@@ -1142,7 +1163,7 @@ def diff(
 
     Exit 0 = no change at/above --fail-on · 2 = change found · 1 = a real error. `diff` shows what
     *changed*; `thinqee eval` judges *quality* — they are different tools."""
-    from thinqee.agents.pipeline import ask as run_pipeline
+    from thinqee.agents.trouble import is_unusable_reply
     from thinqee.api.cache import Cache, answer_keys, normalize_question
     from thinqee.evals import load_eval_set
     from thinqee.evals.diff import (
@@ -1177,16 +1198,20 @@ def diff(
     questions = build_questions(current_kb, eval_items)
     ids = {normalize_question(i.question): i.id for i in eval_items}
 
-    model = _load_model_or_exit(settings)
+    answer = _pipeline(settings, _load_model_or_exit(settings))
     cache = Cache(settings.data_dir / "cache.db")
     counter = RunCounter()
-    override_dir = settings.prompts_dir
 
     def make_ask(kb):
         key = answer_keys(settings, kb)
 
         def compute(q: str) -> DiffAnswer:
-            return DiffAnswer.from_result(run_pipeline(q, kb, model, override_dir=override_dir))
+            try:
+                return DiffAnswer.from_result(answer(q, kb))
+            except Exception as exc:
+                if not is_unusable_reply(exc):
+                    raise
+                return DiffAnswer("unavailable", (), "")  # which is what a visitor gets
 
         def ask(q: str) -> DiffAnswer:
             return cached_ask(q, cache=cache, key=key, compute=compute, counter=counter)

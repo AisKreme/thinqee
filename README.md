@@ -53,7 +53,7 @@ set (with injection refusal probes, so **your fork is born with a conscience**),
 |---|---|---|
 | **Visitor** | nothing | Use a deployed persona's page, its embedded widget, or its `/mcp` endpoint. |
 | **Persona owner** | the **engine** (`pip install thinqee` / `uvx thinqee`) | the ten minutes above: `init`, write and **sign** your notes, `serve`. Your own server hosts `/widget.js` — a thinqee widget is never installed from npm or a CDN (that's deliberate; see [`EMBEDDING.md`](https://github.com/AisKreme/thinqee/blob/main/EMBEDDING.md)). |
-| **Contributor** | this repo (`pip install -e ".[agents,api]"`) | hack on the engine, `pytest`. |
+| **Contributor** | this repo (`pip install -e ".[dev,agents]"`) | hack on the engine, `pytest`. |
 
 **Working as a team?** A knowledge maintainer needs only a **browser** — no install. The team layer is
 your git host: `thinqee init` scaffolds `CODEOWNERS`, and with branch protection a code owner's merge
@@ -143,7 +143,8 @@ A hybrid Judge grades every change — deterministic checks first (refusal safet
 LLM's mood), then model judgment for grounding and voice. One failed refusal is a red build, no
 matter what else improved. An item can also demand a whole *set* of notes, so an answer that is
 correct but incomplete (cites some, not all) is caught and counts against the pass rate. Numbers here
-are generated, never hand-typed:
+are generated, never hand-typed. These are from a run before 0.9.0, when the set had 55 questions; from
+0.10 on the block also names the version and the models:
 
 <!-- thinqee:numbers -->
 ## Honest numbers
@@ -321,7 +322,8 @@ the interview requires first-person participation by design; building an unautho
 someone else is out of scope.
 
 The engine itself is developed in pair-programming with an AI (Claude) — and holds itself to its own
-rules: every note in the demo knowledge base is human-signed, and every release passes the eval gate.
+rules: every note in the demo knowledge base is human-signed, and the numbers above are what its own eval
+gate measured.
 
 ## Privacy
 
