@@ -10,6 +10,8 @@ const QeeCore = (function () {
 
   // The server this bundle came from. On another site, a bare "/api/ask" would ask that site instead.
   const at = (path) => new URL(path, import.meta.url).href;
+  // The server takes 512 characters of an address. A longer one must not cost the visitor the answer.
+  const short = (page) => (page || "").slice(0, 512) || null;
 
   const protocol = {
     async config() {
@@ -20,14 +22,16 @@ const QeeCore = (function () {
       const res = await fetch(at("/api/ask"), {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          question: opts.question, mode: opts.mode || "qa", page: opts.page || null,
+          question: opts.question, mode: opts.mode || "qa", page: short(opts.page),
           lang: opts.lang || null, contact_email: opts.contactEmail || null,
           // QD1: prior turns for follow-up resolution — sent only when present, so a first turn stays
           // byte-identical on the wire. Client-held, ephemeral, identity-free.
           ...(opts.history && opts.history.length ? { history: opts.history } : {}),
         }),
       });
-      return res.json();
+      const data = await res.json();
+      if (typeof data.answer !== "string") throw new Error("no answer: " + res.status);
+      return data;
     },
     // One feedback bit on an answered question (Q16). No free-text field — signal + the question that
     // identifies the cached answer. Fire-and-forget: the visitor's UI never waits on or shows a result.
@@ -36,8 +40,8 @@ const QeeCore = (function () {
         fetch(at("/api/feedback"), {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            question: opts.question, signal: opts.signal,
-            mode: opts.mode || "qa", page: opts.page || null,
+            question: opts.question, signal: opts.signal, lang: opts.lang || null,
+            mode: opts.mode || "qa", page: short(opts.page),
             // QD1: for a rewritten follow-up the caller passes the RESOLVED question here (so the key
             // matches the cache) plus this bit, letting the queue tell a bad answer from a bad resolve.
             rewritten: !!opts.rewritten,
@@ -52,24 +56,26 @@ const QeeCore = (function () {
     },
   };
 
-  const DEFAULT_LABELS = { thinking: "thinking", answered: "answered", attention: "has a note",
-    declined: "declined", no_coverage: "no answer in notes", resting: "busy", error: "error",
-    happy: "happy", wink: "wink", idle: "" };
+  // What assistive technology reads: the names nobody sees, and the language to read everything in.
+  function localize(root, t, lang) {
+    for (const el of root.children) el.lang = lang;
+    for (const el of root.querySelectorAll("[data-qee-label]")) {
+      const text = t[el.getAttribute("data-qee-label")];
+      if (text) el.tagName === "LABEL" ? el.textContent = text : el.setAttribute("aria-label", text);
+    }
+  }
 
-  // Mount the face inside a root (a ShadowRoot or Document). Returns a per-instance controller.
-  function mountFace(root, opts) {
-    opts = opts || {};
+  // Mount the face inside a root (a ShadowRoot or Document). Returns a per-instance controller. The face
+  // is decoration: whatever it expresses also stands next to it as text.
+  function mountFace(root) {
     const svg = root.querySelector(".qee");
     const specEl = root.querySelector("#qee-spec");
     if (!svg || !specEl) return { state() {}, overlay() {}, wink() {}, acknowledge() {}, destroy() {} };
     const spec = JSON.parse(specEl.textContent);
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const live = opts.live || root.querySelector("[data-qee-live]");
-    const LABEL = opts.labels || DEFAULT_LABELS;
     let current = "idle", running = true, idleTimer = 0;
 
-    const announce = (n) => { if (live) live.textContent = LABEL[n] || ""; };
-    const state = (n) => { current = n; svg.setAttribute("data-expression", n); announce(n); };
+    const state = (n) => { current = n; svg.setAttribute("data-expression", n); };
     const overlay = (n) => svg.setAttribute("data-overlay", n || "none");
     const wink = () => { if (reduce) return; overlay("wink"); setTimeout(() => overlay("none"), spec.winkDur); };
     // `acknowledge`: a short friendly nod after a "not helpful" bit — Qee re-affirms its `answered`
@@ -142,5 +148,5 @@ const QeeCore = (function () {
     };
   }
 
-  return { protocol, mountFace, STATE_FOR_VERDICT };
+  return { protocol, mountFace, localize, STATE_FOR_VERDICT };
 })();

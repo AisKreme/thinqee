@@ -30,6 +30,8 @@ turned up.
   your notes don't cover.
 - **The widget** asks the server its script came from, no longer the address of the page it stands on. The
   script tag needs `type="module"`, as every published snippet has it.
+- **Styles and tests that look into the widget** may need a change: the tag above an answer is a word in the
+  visitor's language now, no longer `no_coverage`. The API still says `no_coverage`.
 - **`THINQEE_DAILY_BUDGET`** counts the questions that may reach the model, answered or not.
 - **One visitor** gets 100 of these questions a day. If your own backend asks for all of its visitors, set
   `THINQEE_RATE_PER_DAY=0`.
@@ -50,6 +52,21 @@ The iframe showed the owner's sign-in, because `/` has been the admin app since 
 server its script came from, the guide covers other addresses and a strict Content-Security-Policy, and the
 studio exports the full address of the script. An entry in `THINQEE_ALLOWED_ORIGINS` may end in a slash.
 `thinqee init` explains the embedding in the README of the new workspace.
+
+Used with a keyboard, a screen reader, a phone and a server that fails, it had these mistakes:
+
+- An answer the widget did not expect, HTTP 422 or 500, showed as "undefined". In the corner chat every
+  question after a long answer ended that way, because the widget sent back more than the server takes.
+- The terminal shows the question above the answer and empties the input. A slow answer to an earlier question
+  no longer replaces the one to the latest.
+- After a vote with the keyboard, the focus was gone and `Escape` no longer closed the chat. A vote for
+  "helpful" gets a word of thanks too.
+- On a site that changes pages without loading them again, the corner chat kept the suggestions of the first.
+- On a touch screen every button is 44 px or more, as promised, and iOS no longer zooms into the input.
+  The arrows for a vote were 13 px wide.
+- Three of the studio's themes and the warm one in `EMBEDDING.md` had text below the contrast that
+  WCAG asks for. The studio now checks every pair of colours. In its snippet, a quote in the tagline ended
+  the attribute.
 
 The widget contacts the server its script came from and nobody else. An answer with a Mermaid diagram used
 to make it load a library from a CDN into the page it stands on, 27 files, only to draw an empty box. The

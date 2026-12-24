@@ -85,7 +85,7 @@ corner chat with the note launcher (the same tokens work on `<qee-terminal>`):
 
 ```html
 <qee-chat launcher="note" corner-fold="bottom-right" style="
-  --qee-accent:#B0512A; --qee-fg:#3D2E24; --qee-dim:#8A7361;
+  --qee-accent:#B0512A; --qee-fg:#3D2E24; --qee-dim:#7F6A59;
   --qee-bg:#FAF3E7; --qee-surface:#FFFBF2; --qee-border:#E9DCC6; --qee-pupil:#3D2E24;
   --qee-font:var(--qee-font-sans); --qee-radius:10px;
   --qee-launcher-surface:#FFFBF2; --qee-divider:1px dashed #D8C3A8;
@@ -118,12 +118,12 @@ from it) is a token. This rule — not per-feature taste — decides how any new
 
 | Attribute / token | What it does | Default |
 |---|---|---|
-| `lang` | the widget's UI language (`en` or `de`) — chips, labels, and the `lang` sent with each question, which the server also uses to voice its own lines (decline / rate-limit / budget) in that language when the persona's `voice.yaml` provides them; works on both skins | browser language |
-| `page` | the one context field sent to `/api/ask` — nudges retrieval toward the matching site-note (no referrer, no history, no identity) | `location.pathname` |
+| `lang` | the widget's language — chips, labels, the privacy line, and the server's lines about itself (rate limit, budget, outage). An answer or a refusal comes in the language of the question; this one decides where a question does not tell ("Prices?"). `en` and `de` are built in, a persona can add more; works on both skins | browser language |
+| `page` | the one context field sent to `/api/ask` — nudges retrieval toward the matching site-note (no referrer, no history, no identity) | the current `location.pathname`, also on a single-page site |
 | `freetext` | `false` hides the input row → **chips-only** mode: only curated, pre-warmed answers, zero model risk (flip to free text after your eval is green) — works on both skins | free text on |
 | `sources-display` | `links` shows human titles (clickable only when the note carried a signed link), `paths` shows file paths, `none` hides the sources line — works on both skins | `links` (`<qee-terminal>` defaults to `paths`) |
 | `tagline` | the small line under Qee's name (both skins) — set your own, or leave it for the localized default (`answers only from verified notes`) | localized default |
-| `privacy` | the small privacy line under the input (both skins) — set your own, or `privacy=""` to hide it; otherwise the deployment's `THINQEE_PRIVACY_NOTE` (default `Questions may be logged anonymously.`) | deployment note |
+| `privacy` | the small privacy line under the input (both skins) — set your own, or `privacy=""` to hide it; otherwise the deployment's `THINQEE_PRIVACY_NOTE`, or the `privacy` line per language from `voice.yaml` | `Questions may be logged anonymously.` / `Fragen können anonym gespeichert werden.` |
 | `site-chips` | URL of the per-page chips file (below) | `/site-chips.json` |
 | `launcher` | `circle` = a round face button; `note` = a crisp post-it that morphs open into the panel | `circle` |
 | `side` | which corner the launcher/panel sit in — `right` or `left` | `right` |
@@ -214,9 +214,11 @@ dictation (the mic on the on-screen keyboard) — it is free, private, and works
 ## Notes
 
 - **Accessibility:** the answer area is a `role="log"` live region; chips are real `<button>`s; the input
-  has a label and visible focus rings; the face is `aria-hidden` while its state is announced in a
-  visually-hidden live region — screen-reader users get the same information. The corner chat's panel is a
-  `role="dialog" aria-modal` with a focus trap; `Escape` closes it and focus returns to the launcher.
+  has a label and visible focus rings. The face is `aria-hidden`: whatever it expresses also stands in the
+  tag above the answer. Labels, tags and names come in the widget's language, and an answer is marked with
+  its own, so a screen reader pronounces it right. The corner chat's panel is a `role="dialog" aria-modal`
+  with a focus trap; `Escape` closes it and focus returns to the launcher. Every theme on this page and in
+  the studio keeps text at 4.5:1 or better; if you pick your own colours, the studio shows you theirs.
 - **Motion:** `prefers-reduced-motion` disables the face's transitions and gaze, and collapses the corner
   chat's open/close morph to a short fade (no scale travel); states still change.
 - **Mobile:** the corner chat opens as a full-width bottom-sheet — safe-area aware, height bound to the

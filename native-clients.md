@@ -16,7 +16,8 @@ theming, accessibility — with **zero new UI code**, and it stays in sync as th
   `qee:source` event (`detail: {href, title}`) before opening. Your host app can `preventDefault()` it and
   route the link itself (in-app browser vs. system browser); a normal browser opens a new tab by default.
 - Mobile hardening is built in: safe-area insets, a `visualViewport`-bound bottom-sheet so the keyboard
-  never hides the input, page scroll-lock behind the sheet, and ≥44 px touch targets.
+  never hides the input, page scroll-lock behind the sheet, buttons of at least 44 px on a touch screen,
+  and an input field that iOS doesn't zoom into.
 
 Theme it to match your app entirely through the [token API](EMBEDDING.md) — no widget code changes.
 
@@ -36,6 +37,9 @@ If you want fully native UI, build it against the same contract the widgets use:
   **Put no personal data in `history`/`context`** — see [`EMBEDDING.md`](EMBEDDING.md).
   `contact_email` is optional too: one address of a visitor who asked to hear when a question the notes
   cannot answer yet has an answer. Say so next to the field, and see [`docs/deploy.md`](docs/deploy.md).
+- **`POST /api/feedback`** — `{question, signal: "up" | "down", mode?, page?, lang?, context?, rewritten?}`,
+  answered with `{ok}`. Send the same `mode`, `page`, `lang` and `context` as with the question, so that the
+  server finds the answer it is about. After a rewritten follow-up, `question` is the `resolved_question`.
 - **`faces.json`** — the character spec (a three-channel model: expression · gaze · overlay). A SwiftUI or
   Jetpack Compose renderer reads the same data the web renderer does; the model is deliberately
   renderer-neutral. See [`BRAND.md`](BRAND.md).

@@ -7,6 +7,8 @@ import gzip
 import re
 from pathlib import Path
 
+import pytest
+
 from thinqee.face.schema import STATES
 from thinqee.face.svg import render_widget_svg
 from thinqee.face.widget import (
@@ -178,14 +180,82 @@ def test_tokens_are_overridable() -> None:
 
 
 def test_accessibility_markers_present() -> None:
-    for marker in ('role="log"', "aria-live", "<button", 'for="qee-q"', "data-qee-live", ":focus-visible"):
+    for marker in ('role="log"', "aria-live", "<button", 'for="qee-q"', ":focus-visible"):
         assert marker in TERMINAL, marker
 
 
 def test_chat_accessibility_markers_present() -> None:
     for marker in ('role="dialog"', 'aria-modal="true"', 'role="log"', "aria-live", "<button",
-                   'for="qee-cq"', "data-qee-live", ":focus-visible", "Escape"):
+                   'for="qee-cq"', ":focus-visible", "Escape"):
         assert marker in CHAT, marker
+
+
+@pytest.mark.parametrize("skin", [TERMINAL, CHAT], ids=["terminal", "chat"])
+def test_every_name_a_screen_reader_says_exists_in_the_visitors_language(skin) -> None:
+    """They were English on every page, because nobody who can see the widget ever reads them."""
+    from thinqee.voice import UI_STRINGS
+
+    html = skin[skin.index("const HTML = `"):skin.index("</div>`;")]
+    tags = re.findall(r"<(?:label|[a-z]+[^<>]*\baria-label)\b[^<>]*>", html)
+    keys = [re.search(r'data-qee-label="(\w+)"', tag) for tag in tags]
+    assert len(tags) >= 3 and all(keys), tags
+    for key in keys:
+        assert key and all(key[1] in strings for strings in UI_STRINGS.values()), key
+    assert "localize(root, this._t, this._lang)" in skin
+
+
+@pytest.mark.parametrize("skin", [TERMINAL, CHAT], ids=["terminal", "chat"])
+def test_no_delivered_text_reaches_the_page_as_markup(skin) -> None:
+    """Labels and lines come from the server's configuration. A `<` in one of them is a character."""
+    assert not re.findall(r"\$\{\s*(?:this\._)?t\.\w+", skin)
+    assert "innerHTML = esc(" not in skin
+
+
+def test_every_verdict_has_a_tag_in_words() -> None:
+    """`no_coverage` is what the API calls it. A visitor reads "no note" or "keine Notiz"."""
+    from thinqee.agents.schemas import Verdict
+    from thinqee.api.app import _STATUS_FOR_VERDICT
+    from thinqee.voice import UI_STRINGS
+
+    for strings in UI_STRINGS.values():
+        for verdict in (*Verdict.ALL, *_STATUS_FOR_VERDICT, "budget", "error"):
+            assert strings.get(verdict) and "_" not in strings[verdict], verdict
+    for skin in (TERMINAL, CHAT):
+        assert "esc(this._t[d.verdict] || d.verdict)" in skin
+
+
+def test_a_reply_without_an_answer_is_an_error_not_undefined() -> None:
+    ask = CORE[CORE.index("async ask(opts)"):CORE.index("feedback(opts)")]
+    assert 'typeof data.answer !== "string"' in ask
+
+
+def test_the_widget_keeps_to_the_limits_of_the_api() -> None:
+    """Over one of them the server turns the request away, and the conversation is stuck from there on."""
+    from thinqee.agents.schemas import MAX_TURN_A_CHARS, MAX_TURN_Q_CHARS
+    from thinqee.api.schemas import MAX_HISTORY_TURNS, MAX_QUESTION_CHARS, AskRequest
+
+    page = next(m.max_length for m in AskRequest.model_fields["page"].metadata if hasattr(m, "max_length"))
+    assert f".slice(0, {page})" in CORE and "page: short(opts.page)" in CORE
+    assert f"question).slice(0, {MAX_TURN_Q_CHARS})" in CHAT
+    assert f"data.answer.slice(0, {MAX_TURN_A_CHARS})" in CHAT
+    assert f"this._history.length > {MAX_HISTORY_TURNS}" in CHAT
+    for skin in (TERMINAL, CHAT):
+        assert f'maxlength="{MAX_QUESTION_CHARS}"' in skin
+
+
+def test_only_a_turn_that_took_place_is_remembered() -> None:
+    assert '["answer", "decline", "no_coverage"].includes(data.verdict)' in CHAT
+
+
+def test_the_terminal_shows_the_answer_to_the_last_question() -> None:
+    """It has room for one. A slow answer to an earlier question used to overwrite it."""
+    assert "if (turn !== this._turn) return;" in TERMINAL
+
+
+def test_the_chat_follows_a_site_that_changes_pages_without_reloading() -> None:
+    assert 'get _page() { return this.getAttribute("page") || location.pathname; }' in CHAT
+    opened = CHAT[CHAT.index("    _open() {"):CHAT.index("    _close() {")]
+    assert "this._renderChips()" in opened
 
 
 def test_chat_sources_and_link_delegation() -> None:
@@ -499,6 +569,69 @@ def test_both_skins_release_the_face_on_disconnect() -> None:
             f"{name} skin's disconnectedCallback does not destroy the face"
 
 
+def _contrast(one: str, other: str) -> float:
+    """WCAG 2.2, 1.4.3."""
+    def luminance(colour: str) -> float:
+        rgb = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    light, dark = sorted((luminance(one), luminance(other)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
+def _themes() -> dict[str, dict[str, str]]:
+    """Every theme somebody may take as it is: the default, the studio's presets, the one in the guide."""
+    from thinqee.face.widget import STUDIO_HTML
+
+    studio = STUDIO_HTML.read_text(encoding="utf-8")
+    guide = (ROOT / "EMBEDDING.md").read_text(encoding="utf-8")
+    colours = re.compile(r"(--qee-\w+)\W{1,4}(#[0-9a-fA-F]{6})\b")
+    default = dict(colours.findall(TERMINAL[:TERMINAL.index("--qee-radius")]))
+    presets = studio[studio.index("const PRESETS"):studio.index("const VARIANTS")]
+    named = {name: dict(colours.findall(body)) for name, body in re.findall(r"(\w+): \{(.*?)\}", presets, re.S)}
+    named["guide"] = dict(colours.findall(guide[guide.index("**`warm`**"):guide.index("The accent is deliberately")]))
+    return {name: {**default, **own} for name, own in named.items()}
+
+
+@pytest.mark.parametrize("name", _themes())
+def test_every_theme_on_offer_is_readable(name) -> None:
+    from thinqee.face.widget import STUDIO_HTML
+
+    theme = _themes()[name]
+    assert len(theme) >= 7, theme
+    pale = {f"{text} on {ground}": round(_contrast(theme[f"--qee-{text}"], theme[f"--qee-{ground}"]), 2)
+            for text in ("fg", "dim", "accent") for ground in ("bg", "surface")}
+    assert {pair: ratio for pair, ratio in pale.items() if ratio < 4.5} == {}
+    studio = STUDIO_HTML.read_text(encoding="utf-8")  # and it says so for the colours somebody picks there
+    checked = studio[studio.index("function renderContrast()"):studio.index("// ---------- range + select")]
+    assert all(f'"--qee-{text}","--qee-{ground}"' in checked for text in ("fg", "dim", "accent") for ground in ("bg", "surface"))
+
+
+def test_the_studio_hands_out_working_markup() -> None:
+    """A tagline may have quotes in it. In the snippet they ended the attribute."""
+    from thinqee.face.widget import STUDIO_HTML
+
+    snippet = STUDIO_HTML.read_text(encoding="utf-8").split("function renderSnippet()")[1].split("$(\"copySnippet\")")[0]
+    assert '` ${k}="${attr(v)}"`' in snippet and 'style="${attr(style)}"' in snippet
+
+
+@pytest.mark.parametrize("skin", [TERMINAL, CHAT], ids=["terminal", "chat"])
+def test_the_placeholder_takes_a_colour_of_the_theme(skin) -> None:
+    """The browser's own grey is too pale on the dark default."""
+    assert "::placeholder { color: var(--qee-dim); opacity: 1; }" in skin
+
+
+@pytest.mark.parametrize("skin", [TERMINAL, CHAT], ids=["terminal", "chat"])
+def test_a_finger_hits_every_button(skin) -> None:
+    """native-clients.md promises 44 px. Into a field with text below 16 px, iOS zooms the whole page."""
+    touch = re.sub(r"/\*.*?\*/", "", skin.split("@media (pointer: coarse) {")[1].split("\n}")[0])
+    rules = dict(re.findall(r"^\s*([^{}]+?) \{ ([^}]*) \}", touch, re.M))
+    assert "min-height: 44px" in rules[".chip, .send, input[type=text]"]
+    assert "font-size: 16px" in rules["input[type=text]"]
+    assert "width: 44px; height: 44px" in rules[".fb-b"]
+
+
 # --- Q16: the feedback bit (glyph row + reactions), statically guarded ------------------------
 
 def test_feedback_glyphs_only_after_answers() -> None:
@@ -541,9 +674,11 @@ def test_feedback_posts_signal_only_no_free_text() -> None:
 
 
 def test_one_vote_per_card() -> None:
-    """After a vote both glyph buttons are disabled — one bit per answered card."""
+    """After a vote both glyph buttons are dead — one bit per answered card. They stay focusable: a
+    button that disables itself drops the keyboard out of the chat, and Escape no longer closes it."""
     for skin in (TERMINAL, CHAT):
-        assert "b.disabled = true" in skin
+        assert "if (voted) return;" in skin and 'b.setAttribute("aria-disabled", "true")' in skin
+        assert ".disabled = true" not in skin
 
 
 def test_downvote_acknowledges_without_a_dedicated_face() -> None:

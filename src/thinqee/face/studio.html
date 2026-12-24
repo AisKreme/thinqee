@@ -320,12 +320,12 @@
     terminal: {},
     moss: { "--qee-accent":"#a3c76d","--qee-fg":"#dce6d5","--qee-dim":"#84937f","--qee-bg":"#0f1512",
       "--qee-surface":"#16211a","--qee-border":"#24352a","--qee-pupil":"#0f1512","--qee-radius":"14px" },
-    light: { "--qee-accent":"#b3591b","--qee-fg":"#26241f","--qee-dim":"#77746b","--qee-bg":"#f5f4f1",
+    light: { "--qee-accent":"#ae561a","--qee-fg":"#26241f","--qee-dim":"#716e66","--qee-bg":"#f5f4f1",
       "--qee-surface":"#ffffff","--qee-border":"#e3e1da","--qee-pupil":"#26241f" },
-    paper: { "--qee-accent":"#B0512A","--qee-fg":"#3D2E24","--qee-dim":"#8A7361","--qee-bg":"#FAF3E7",
+    paper: { "--qee-accent":"#B0512A","--qee-fg":"#3D2E24","--qee-dim":"#7F6A59","--qee-bg":"#FAF3E7",
       "--qee-surface":"#FFFBF2","--qee-border":"#E9DCC6","--qee-pupil":"#3D2E24","--qee-radius":"10px",
       "--qee-font":"var(--qee-font-sans)" },
-    lilac: { "--qee-accent":"#7b5bd6","--qee-fg":"#2e2a3d","--qee-dim":"#7a748f","--qee-bg":"#f3f1fa",
+    lilac: { "--qee-accent":"#7756d5","--qee-fg":"#2e2a3d","--qee-dim":"#6f6a83","--qee-bg":"#f3f1fa",
       "--qee-surface":"#fbfaff","--qee-border":"#e0dcf0","--qee-pupil":"#2e2a3d","--qee-radius":"16px",
       "--qee-font":"var(--qee-font-sans)" },
   };
@@ -419,7 +419,8 @@
   const ratio = (a,b) => { const L1=lum(a), L2=lum(b); return (Math.max(L1,L2)+0.05)/(Math.min(L1,L2)+0.05); };
   function renderContrast() {
     const pairs = [["text","bg","--qee-fg","--qee-bg"], ["text","surface","--qee-fg","--qee-surface"],
-      ["accent","bg","--qee-accent","--qee-bg"]];
+      ["dim","bg","--qee-dim","--qee-bg"], ["dim","surface","--qee-dim","--qee-surface"],
+      ["accent","bg","--qee-accent","--qee-bg"], ["accent","surface","--qee-accent","--qee-surface"]];
     $("contrast").innerHTML = pairs.map(([an,bn,a,b]) => {
       const r = ratio(tok(a), tok(b)), bad = r < 4.5;
       return `<span class="cc ${bad?"bad":""}">${an}/${bn} <b>${r.toFixed(1)}</b> ${bad?"⚠":"✓"}</span>`;
@@ -560,9 +561,10 @@
   function version() { return ($("qeeVersion").textContent || "v0").trim(); }
   function renderSnippet() {
     const a = exportAttrs(false);
-    const attrStr = Object.entries(a).map(([k, v]) => ` ${k}="${v}"`).join("");
+    const attr = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+    const attrStr = Object.entries(a).map(([k, v]) => ` ${k}="${attr(v)}"`).join("");
     const style = Object.entries(effTheme()).map(([k, v]) => `${k}:${v};`).join(" ");
-    const styleAttr = style ? ` style="${style}"` : "";
+    const styleAttr = style ? ` style="${attr(style)}"` : "";
     $("snippet").value = `<!-- qee-widget ${version()} · variant: ${variant} -->\n<${tag()}${attrStr}${styleAttr}></${tag()}>\n`
       + `<script type="module" src="${location.origin}/widget.js"><\/script>`;
   }

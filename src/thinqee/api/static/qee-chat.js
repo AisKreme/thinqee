@@ -1,9 +1,9 @@
 /* qee-chat.js — the corner-chat skin as a Shadow-DOM custom element. Like the terminal skin it consumes
-   the shared core ONLY through the QeeCore interface (protocol + mountFace + STATE_FOR_VERDICT); the core
+   the shared core ONLY through the QeeCore interface (protocol + mountFace + localize); the core
    is never touched (the Q4.4 seam). All DOM is scoped to this.shadowRoot. The face block is injected
    between the markers below by `thinqee face build-widget` and reused twice (launcher + panel header). */
 (function () {
-  const { protocol, mountFace } = QeeCore;
+  const { protocol, mountFace, localize } = QeeCore;
   const PANEL_OFF = "translateY(12px) scale(.96)";   // the open/close morph's away-state (rise + slight scale)
 
   const CSS = `
@@ -145,20 +145,20 @@
   border-top: var(--qee-divider); padding-top: 8px; }
 .meta a, .src { color: var(--qee-accent); }
 a.src { cursor: pointer; }
-.mailto { color: var(--qee-accent); text-decoration: none; }
+.mailto { color: var(--qee-accent); text-decoration: none; display: inline-block; padding: 5px 0; }
 /* feedback (Q16): a discreet stroke-glyph row — a letter to the owner, not a score */
-.fb { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
-.fb-b { display: inline-flex; padding: 3px; background: none; border: 0; cursor: pointer;
-  color: var(--qee-dim); border-radius: 4px; }
-.fb-b:hover:not(:disabled) { color: var(--qee-accent); }
-.fb-b:disabled { opacity: .4; cursor: default; }
+.fb { margin-top: 4px; display: flex; align-items: center; gap: 2px; }
+.fb-b { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  background: none; border: 0; cursor: pointer; color: var(--qee-dim); border-radius: 4px; }
+.fb-b:not([aria-disabled]):hover { color: var(--qee-accent); }
+.fb-b[aria-disabled] { opacity: .4; cursor: default; }
 /* a stroke chevron drawn with two borders (no SVG, no emoji): up = helpful, down = not helpful */
 .fb-i { display: inline-block; width: 7px; height: 7px; border-right: 2px solid currentColor;
   border-bottom: 2px solid currentColor; }
 .fb-i.up { transform: rotate(-135deg); margin-top: 3px; }
 .fb-i.down { transform: rotate(45deg); margin-bottom: 3px; }
-.fb-q { color: var(--qee-dim); font-size: 12px; margin-right: 2px; }
-.fb-msg { color: var(--qee-dim); font-size: 12px; }
+.fb-q { color: var(--qee-dim); font-size: 12px; margin-right: 6px; }
+.fb-msg { color: var(--qee-dim); font-size: 12px; margin-left: 6px; }
 form { position: relative; display: flex; gap: var(--qee-space-1); padding: var(--qee-space-2) 16px;
   padding-bottom: calc(var(--qee-space-2) + env(safe-area-inset-bottom, 0px)); }
 form::before { content: ""; position: absolute; left: 16px; right: 16px; top: 0;
@@ -168,6 +168,7 @@ form[hidden] { display: none; }
 input[type=text] { flex: 1; min-width: 0; background: var(--qee-surface); color: var(--qee-fg);
   border: 1px solid var(--qee-border); border-radius: var(--qee-radius);
   padding: 9px 12px; font: inherit; font-size: 14px; min-height: 40px; }
+::placeholder { color: var(--qee-dim); opacity: 1; }
 /* compact square send: the accent belongs to Qee + source links, not this button's whole surface */
 .send { flex: 0 0 auto; width: 40px; height: 40px; display: grid; place-items: center;
   background: var(--qee-surface); color: var(--qee-accent); border: 1px solid var(--qee-border);
@@ -180,7 +181,7 @@ input[type=text] { flex: 1; min-width: 0; background: var(--qee-surface); color:
 .ai-note { margin: 0 0 var(--qee-space-2); color: var(--qee-dim); font-size: 11px; }
 .ai-note[hidden] { display: none; }
 :focus-visible { outline: 2px solid var(--qee-accent); outline-offset: 2px; }
-input[type=text]:focus-visible { outline: none; border-color: var(--qee-accent); }
+input[type=text]:focus-visible { outline: 2px solid transparent; border-color: var(--qee-accent); }  /* drawn in forced colors */
 .thinking::after { content: "▍"; animation: qee-cursor 1s steps(2) infinite; }
 @keyframes qee-cursor { 50% { opacity: 0; } }
 pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; overflow-x: auto; }
@@ -191,6 +192,12 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
   .panel, .panel.side-left { right: 0; left: 0; bottom: 0; width: 100vw; max-width: 100vw;
     max-height: min(88dvh, var(--qee-vvh, 88dvh)); border-radius: var(--qee-radius) var(--qee-radius) 0 0;
     transform-origin: bottom center; }
+}
+@media (pointer: coarse) {  /* room for a finger; into smaller text than 16px iOS zooms the page */
+  .chip, .send, input[type=text] { min-height: 44px; }
+  input[type=text] { font-size: 16px; }
+  .send, .close { width: 44px; height: 44px; }
+  .fb-b { width: 44px; height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .thinking::after { animation: none; }
@@ -206,22 +213,21 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
   const FACE = `<!-- qee:begin --><!-- qee:end -->`;
 
   const HTML = `<style>${CSS}</style>
-<button class="launcher" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="open chat">
+<button class="launcher" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="open chat" data-qee-label="open">
   ${FACE}<span class="badge" hidden></span>
 </button>
-<div class="panel" role="dialog" aria-modal="true" aria-label="chat" hidden>
+<div class="panel" role="dialog" aria-modal="true" aria-labelledby="qee-name" hidden>
   <div class="phead"><span class="hface">${FACE}</span>
-    <span class="htext"><span class="wordmark">…</span><span class="subline"></span></span>
-    <button class="close" type="button" aria-label="close chat">&times;</button></div>
-  <span class="qee-sr" data-qee-live aria-live="polite"></span>
+    <span class="htext"><span class="wordmark" id="qee-name">…</span><span class="subline"></span></span>
+    <button class="close" type="button" aria-label="close chat" data-qee-label="close">&times;</button></div>
   <div class="msgs" role="log" aria-live="polite" aria-atomic="false">
     <p class="ai-note" hidden></p>
-    <div class="chips" role="group" aria-label="suggested questions"></div>
+    <div class="chips" role="group" aria-label="suggested questions" data-qee-label="suggested"></div>
   </div>
   <form autocomplete="off">
-    <label class="qee-sr" for="qee-cq">Your question</label>
+    <label class="qee-sr" for="qee-cq" data-qee-label="question">Your question</label>
     <input id="qee-cq" type="text" maxlength="500" placeholder="ask a question…" />
-    <button class="send" type="submit" aria-label="send"><span aria-hidden="true">↑</span></button>
+    <button class="send" type="submit" aria-label="send" data-qee-label="send"><span aria-hidden="true">↑</span></button>
   </form>
   <p class="privacy"></p>
 </div>`;
@@ -232,7 +238,7 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
   const T = {
     en: { thinking: "thinking", err: "Connection hiccup — try again.",
       ask: "ask the real human →", send: "send", srcs: "sources", ph: "ask a question…",
-      helpful: "helpful", unhelpful: "not helpful", noted: "Noted — this goes to the owner.",
+      helpful: "helpful", unhelpful: "not helpful", thanks: "Thanks!", noted: "Noted — this goes to the owner.",
       fb_prompt: "Was this helpful?",
       cached: "cache ✓", tagline: "answers only from verified notes",
       understood: "understood as",
@@ -248,6 +254,9 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
     "bottom-left": "bottom-right", "bottom-right": "bottom-left" };
 
   class QeeChat extends HTMLElement {
+    // Asked for each time: a single-page site changes its address without loading the widget again.
+    get _page() { return this.getAttribute("page") || location.pathname; }
+
     connectedCallback() {
       if (this._up) return;
       this._up = true;
@@ -263,7 +272,6 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
       // QD1: the last few (question, answer) turns, held in the browser only and sent with the next
       // ask so a follow-up ("why?", "and on mobile?") resolves. Never persisted, never an identity.
       this._history = [];
-      this._page = this.getAttribute("page") || location.pathname;
       this._freetext = this.getAttribute("freetext") !== "false";
       this._srcMode = (this.getAttribute("sources-display") || "links").toLowerCase();  // links|paths|none
       this._tagline = this.getAttribute("tagline");                    // Q5.1: per-embed tagline override
@@ -288,8 +296,8 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
       this._badge.classList.add("bc-" + this._badgeCorner);            // Q5: placed corner + conflict-dodged
       this._applySide(this._left ? "left" : "right");
       // Two faces, one state fan: the launcher mirrors state while closed, the header while open.
-      const lf = mountFace(root.querySelector(".launcher"), {});
-      const hf = mountFace(root.querySelector(".hface"), { live: root.querySelector("[data-qee-live]") });
+      const lf = mountFace(root.querySelector(".launcher"));
+      const hf = mountFace(root.querySelector(".hface"));
       const each = (fn) => [lf, hf].forEach(fn);
       this.face = {
         state: (n) => each((f) => f.state(n)),
@@ -323,6 +331,7 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
       // fallback so a missing key never renders blank.
       this._lang = (cfg.strings && cfg.strings[this._langPref]) ? this._langPref : "en";
       this._t = Object.assign({}, T.en, (cfg.strings && cfg.strings[this._lang]) || {});
+      localize(root, this._t, this._lang);
       root.querySelector(".wordmark").textContent = cfg.persona_name;
       root.querySelector(".subline").textContent = this._tagline || this._t.tagline;
       // Art. 50 first-contact AI disclosure: rendered at the top of the thread so it is visible
@@ -336,9 +345,8 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
         this._aiNoticePending = true;
       }
       const priv = root.querySelector(".privacy");
-      const note = this._privacy != null ? this._privacy : (cfg.privacy_note || "");
-      if (note) priv.innerHTML = esc(note); else priv.hidden = true;
-      root.querySelector(".send").setAttribute("aria-label", this._t.send);
+      const note = this._privacy != null ? this._privacy : (this._t.privacy ?? cfg.privacy_note);
+      priv.textContent = note; priv.hidden = !note;
       root.querySelector("#qee-cq").placeholder = this._t.ph;
       if (!this._freetext) root.querySelector("form").hidden = true;  // chips-only mode
       this._globalChips = (cfg.chips && cfg.chips[this._lang]) || (cfg.chips && cfg.chips.en) || [];
@@ -347,9 +355,8 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
     }
 
     async _loadSiteChips() {
-      const cfg = await protocol.siteChips(this.getAttribute("site-chips"));
-      const entry = cfg[this._page] || null;
-      this._pageChips = entry && Array.isArray(entry.chips) ? entry.chips.slice(0, 3) : null;
+      this._siteChips = await protocol.siteChips(this.getAttribute("site-chips"));
+      const entry = this._siteChips[this._page];
       if (entry && entry.announce) this._maybeAnnounce();
     }
 
@@ -364,9 +371,9 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
     }
 
     _renderChips() {
-      const box = this._root.querySelector(".chips");
+      const box = this._root.querySelector(".chips"), entry = (this._siteChips || {})[this._page];
       box.textContent = "";
-      (this._pageChips || this._globalChips).forEach((c) => {
+      (entry && Array.isArray(entry.chips) ? entry.chips.slice(0, 3) : this._globalChips || []).forEach((c) => {
         const b = document.createElement("button");
         b.className = "chip"; b.type = "button"; b.textContent = c;
         b.addEventListener("click", () => { if (this._panel.hidden) this._open(); this._submit(c); });
@@ -384,6 +391,7 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
     _open() {
       clearTimeout(this._closeT);
       const p = this._panel;
+      this._renderChips();  // the page may be another one by now
       p.hidden = false;
       this._launcher.style.opacity = "0";  // launcher crossfades out; the panel rises from its corner
       this._lockScroll();
@@ -574,18 +582,18 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
     }
 
     async _submit(question) {
-      const root = this._root, t = this._t, msgs = root.querySelector(".msgs");
+      const root = this._root, t = this._t, page = this._page, msgs = root.querySelector(".msgs");
       msgs.insertAdjacentHTML("beforeend", `<div class="q">${esc(question)}</div>`);
       const card = document.createElement("div");
       card.className = "card";
-      card.innerHTML = `<span class="answer thinking">${t.thinking}</span>`;
+      card.innerHTML = `<span class="answer thinking">${esc(t.thinking)}</span>`;
       msgs.appendChild(card);
       msgs.scrollTop = msgs.scrollHeight;
       this.face.state("thinking");
       let data;
       try {
         // Send the PRIOR turns (not yet this one) so a follow-up resolves server-side.
-        data = await protocol.ask({ question, page: this._page, lang: this._lang,
+        data = await protocol.ask({ question, page, lang: this._lang,
           history: this._history });
       } catch {
         card.innerHTML = this._cardBody({ answer: t.err, verdict: "error" });
@@ -594,11 +602,12 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
       }
       card.innerHTML = this._cardBody(data);
       this.face.reactToVerdict(data);
-      this._wireFeedback(card, data);
+      this._wireFeedback(card, data, page);
       // Remember this turn (capped at 3) for the next follow-up. Store the RESOLVED question so a
       // second-hop coreference has clean context; `resolved_question` == question when nothing changed.
-      if (data.verdict !== "error") {
-        this._history.push({ q: data.resolved_question || question, a: String(data.answer || "") });
+      // "Too many requests" was no turn, and a longer one than the server takes would end the talk.
+      if (["answer", "decline", "no_coverage"].includes(data.verdict)) {
+        this._history.push({ q: (data.resolved_question || question).slice(0, 500), a: data.answer.slice(0, 2000) });
         if (this._history.length > 3) this._history.shift();
       }
       msgs.scrollTop = msgs.scrollHeight;
@@ -607,15 +616,19 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
     // One feedback bit per answered card (Q16). Stroke glyphs only, no free-text; one vote then dead.
     // `d` is the ask response: for a rewritten follow-up the feedback carries the RESOLVED question (so
     // the server's cache key matches) and the `rewritten` bit (QD1).
-    _wireFeedback(scope, d) {
+    _wireFeedback(scope, d, page) {
       const row = scope.querySelector("[data-qee-fb]");
       if (!row) return;
+      let voted = false;
       const vote = (signal) => {
-        row.querySelectorAll(".fb-b").forEach((b) => { b.disabled = true; });
+        if (voted) return;
+        voted = true;
+        // Not `disabled`: whoever pressed it with the keyboard would lose their place on the page.
+        row.querySelectorAll(".fb-b").forEach((b) => b.setAttribute("aria-disabled", "true"));
         protocol.feedback({ question: d.resolved_question || d.question, signal,
-          page: this._page, rewritten: !!d.rewritten });
-        if (signal === "up") { this.face.happy(); }
-        else { this.face.acknowledge(); row.querySelector("[data-fb-msg]").textContent = this._t.noted; }
+          page, lang: this._lang, rewritten: !!d.rewritten });
+        row.querySelector("[data-fb-msg]").textContent = signal === "up" ? this._t.thanks : this._t.noted;
+        signal === "up" ? this.face.happy() : this.face.acknowledge();
       };
       row.querySelectorAll(".fb-b").forEach(
         (b) => b.addEventListener("click", () => vote(b.getAttribute("data-fb"))));
@@ -624,14 +637,14 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
     _cardBody(d) {
       // A cache hit is not hidden, it's explained: the same question gets the same instant answer,
       // and the tag (+ the wink the core plays) says why (Q24).
-      const badge = `<span class="badge-v">${esc(d.verdict)}</span>`
+      const badge = `<span class="badge-v">${esc(this._t[d.verdict] || d.verdict)}</span>`
         + (d.cached ? `<span class="cache">${esc(this._t.cached)}</span>` : "");
       // QD1 transparency: when a follow-up was rewritten, show what it was understood as — so a wrong
       // resolution is visible, not silent. Only on a rewrite; escaped like all visitor-derived text.
       const understood = d.rewritten && d.resolved_question
         ? `<div class="understood">${esc(this._t.understood)}: ${esc(d.resolved_question)}</div>` : "";
       const mailto = this._cfg && this._cfg.mailto
-        ? `<a class="mailto" href="mailto:${esc(this._cfg.mailto)}">${this._t.ask}</a>` : "";
+        ? `<a class="mailto" href="mailto:${esc(this._cfg.mailto)}">${esc(this._t.ask)}</a>` : "";
       // A feedback row only on a real answer (not decline/no_coverage/error). Stroke chevrons, wired
       // in _wireFeedback (no inline handlers). The micro-copy is set via textContent, never innerHTML.
       const fb = d.verdict === "answer" ? `<div class="fb" data-qee-fb>
@@ -639,7 +652,7 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
         <button type="button" class="fb-b" data-fb="up" aria-label="${esc(this._t.helpful)}"><i class="fb-i up"></i></button>
         <button type="button" class="fb-b" data-fb="down" aria-label="${esc(this._t.unhelpful)}"><i class="fb-i down"></i></button>
         <span class="fb-msg" data-fb-msg></span></div>` : "";
-      return `${badge}${understood}<div class="answer">${this._body(d.answer)}</div>
+      return `${badge}${understood}<div class="answer" lang="${esc(d.language || this._lang)}">${this._body(d.answer)}</div>
         <div class="meta">${this._sources(d)}${mailto}</div>${fb}`;
     }
 
@@ -656,7 +669,7 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
           ? `<a class="src" data-qee-src href="${esc(s.href)}">${esc(s.title)}</a>`
           : `<span class="src">${esc(s.title)}</span>`).join(", ");
       }
-      return `${this._t.srcs}: ${inner}<br>`;
+      return `${esc(this._t.srcs)}: ${inner}<br>`;
     }
 
     // A diagram in an answer shows as its source. Drawing it would take another project's code in the
