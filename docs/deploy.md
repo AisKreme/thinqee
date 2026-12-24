@@ -68,6 +68,19 @@ Redeploy after a code or KB change is the same two lines. The SQLite cache/queue
 there is no warm step to remember (it used to be a `docker compose exec` you could forget, and
 forgetting it meant the first visitor paid full model latency on your own front-page question).
 
+## Pinning every package
+
+`requirements.txt` pins thinqee, not the packages below it, so two builds of the same commit can differ.
+[uv](https://docs.astral.sh/uv/) writes all of them down, with checksums:
+
+```bash
+uv pip compile requirements.txt --universal --python-version 3.12 --generate-hashes -o requirements.lock
+```
+
+In the `Dockerfile`, copy `requirements.lock` instead of `requirements.txt` and install it with
+`pip install --require-hashes -r requirements.lock`. From then on nothing updates by itself, not even a security
+fix: run the command again with `--upgrade` from time to time.
+
 ## The owner console
 
 Set `THINQEE_OWNER_TOKEN` (32+ random characters — `openssl rand -base64 32`) and open
