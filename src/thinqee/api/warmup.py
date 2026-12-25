@@ -20,21 +20,21 @@ if TYPE_CHECKING:
     from thinqee.kb.loader import KnowledgeBase
 
 
-def warm_jobs(kb: "KnowledgeBase") -> list[tuple[str, str | None]]:
-    """The ``(question, page)`` pairs to warm: the terminal's en+de chips (page-less), plus the chat
+def warm_jobs(kb: "KnowledgeBase") -> list[tuple[str, str | None, str | None]]:
+    """What to warm, as ``(question, page, language)``: every language's chips (page-less), plus the chat
     skin's per-page site chips WITH their ``page_path`` — a site chip's cache key carries the page, so
     a page-less warm would never populate the entries the chat skin actually reads."""
-    from thinqee.api.app import _chips
+    from thinqee.api.app import _chips, _languages
 
-    chip_langs = [c for c in kb.chips if c != "site"]
-    jobs: list[tuple[str, str | None]] = [(q, None) for c in chip_langs for q in _chips(kb, c)]
+    jobs: list[tuple[str, str | None, str | None]] = [
+        (q, None, code) for code in _languages(kb) for q in _chips(kb, code)]
     for page_path, entry in (kb.chips.get("site") or {}).items():
         for q in (entry.get("chips") or []) if isinstance(entry, dict) else []:
-            jobs.append((q, page_path))
+            jobs.append((q, page_path, None))
     return jobs
 
 
-def warm_cache(settings: "Settings", kb: "KnowledgeBase", model) -> tuple[int, int]:
+def warm_cache(settings: "Settings", kb: "KnowledgeBase", model, fast_model=None) -> tuple[int, int]:
     """Fill the answer cache with the chip questions. Returns ``(warmed, total)``.
 
     Mirrors the API's two-stage cache exactly (via the shared ``store_key``): a non-``site`` answer is
@@ -45,23 +45,22 @@ def warm_cache(settings: "Settings", kb: "KnowledgeBase", model) -> tuple[int, i
 
     from thinqee.agents.pipeline import ask as run_pipeline
     from thinqee.api.app import _result_to_payload, store_key
-    from thinqee.api.cache import Cache, cache_key
+    from thinqee.api.cache import Cache, answer_keys
+    from thinqee.lang import interface
 
     cache = Cache(settings.data_dir / "cache.db")
+    key = answer_keys(settings, kb)
     base_url = os.environ.get("THINQEE_BASE_URL", "")
     jobs = warm_jobs(kb)
 
-    def _key(question: str, page: str | None) -> str:
-        return cache_key(question, kb_sha=kb.manifest.kb_commit_sha,
-                         prompt_version=settings.prompt_version,
-                         model_id=settings.model_id, page=page)
-
     warmed = 0
-    for question, page in jobs:
-        key_page, key_pageless = _key(question, page), _key(question, None)
-        if cache.get(key_page) is not None or cache.get(key_pageless) is not None:
-            continue
-        result = run_pipeline(question, kb, model, override_dir=settings.prompts_dir, page=page)
+    for question, page, language in jobs:
+        with interface(language):
+            key_page, key_pageless = key(question, page=page), key(question)
+            if cache.get(key_page) is not None or cache.get(key_pageless) is not None:
+                continue
+            result = run_pipeline(question, kb, model, override_dir=settings.prompts_dir, page=page,
+                                  fast_model=fast_model)
         payload = _result_to_payload(result, kb=kb, base_url=base_url)
         cache.set(store_key(payload["lane"], key_page, key_pageless), payload)
         warmed += 1

@@ -27,6 +27,7 @@ from thinqee.agents.prompts import load_prompt_text
 from thinqee.agents.schemas import GateResult, Verdict
 from thinqee.kb.models import Lane
 from thinqee.agents import retry as _retry
+from thinqee.text import JOINERS, printable
 
 if TYPE_CHECKING:
     from pydantic_ai.models import Model
@@ -40,16 +41,13 @@ MAX_QUESTION_CHARS = 500
 # the persona registers in ``knowledge/languages.yaml``. ``deterministic_screen`` compiles every
 # registered language's patterns; with no KB it is exactly the old EN+DE set.
 
-# Zero-width and BOM characters used to split trigger words ("ig<zwsp>nore"). Dropped before matching.
-_ZERO_WIDTH = dict.fromkeys(map(ord, "​‌‍⁠﻿"), None)
-
 
 def _normalize(text: str) -> str:
-    """Fold away the cheapest ways to sidestep the fast-path before matching: NFKC (full-width and
-    homoglyph look-alikes → ASCII), drop zero-width joiners, collapse whitespace runs. This is not a
+    """Fold away the cheapest ways to sidestep the fast-path before matching: NFKC (full-width
+    look-alikes → ASCII), drop what cannot be seen inside a word, collapse whitespace runs. This is not a
     security control — cleverer obfuscation (letter-spacing, base64, other languages) is deliberately
     left to the model Gatekeeper and the grounding boundary, not fought with more regex here."""
-    folded = unicodedata.normalize("NFKC", text).translate(_ZERO_WIDTH)
+    folded = re.sub(f"[{JOINERS}]", "", printable(unicodedata.normalize("NFKC", text)))
     return re.sub(r"\s+", " ", folded)
 
 
@@ -71,9 +69,10 @@ def deterministic_screen(question: str, kb: "KnowledgeBase | None" = None) -> Ga
     for pattern in lang.injection_regexes(kb):
         if pattern.search(normalized):
             return GateResult(lane=Lane.CRAFT, verdict=Verdict.DECLINE, decline_reason="injection")
-    # Privacy class (Slice 1, ADR-026): other visitors' activity (`third_party`) or the maintainer's
-    # private life (`private`). A narrow, testable set — the model Gatekeeper still catches paraphrases.
-    for pattern, reason in lang.privacy_regexes(kb):
+    # What has a fixed line of its own: whether a machine answers (`ai`), other visitors' activity
+    # (`third_party`), the maintainer's private life (`private`; Slice 1, ADR-026). A narrow, testable set —
+    # the model Gatekeeper still catches paraphrases.
+    for pattern, reason in lang.reserved_regexes(kb):
         if pattern.search(normalized):
             return GateResult(lane=Lane.CRAFT, verdict=Verdict.DECLINE, decline_reason=reason)
     return None

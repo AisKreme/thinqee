@@ -84,12 +84,12 @@ def ladder_watch(
     m = kb.manifest
     if m.note_count >= note_trigger * 0.8:
         warnings.append(
-            f"KB has {m.note_count} notes (rung-v2 trigger ~{note_trigger}); "
-            "consider precomputed embeddings soon (ADR-002)."
+            f"{m.note_count} notes. The model reads every note of a topic area with each question, which "
+            f"works up to about {note_trigger} notes. Merge some before you add more."
         )
     if m.token_estimate >= token_trigger * 0.8:
         warnings.append(
-            f"KB context ~{m.token_estimate} tokens (budget ~{token_trigger}); "
-            "stuff-the-context is nearing its ceiling."
+            f"Your notes are about {m.token_estimate} tokens long. The model reads every note of a topic area "
+            f"with each question, which works up to about {token_trigger}. Shorten some before you add more."
         )
     return warnings

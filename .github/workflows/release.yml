@@ -1,40 +1,42 @@
 name: release
 
-# Tag-triggered release. The eval gate guards releases, not only merges: a red gate blocks the
-# publish. The actual PyPI upload runs only where a PYPI_API_TOKEN secret is configured.
+# Tag-triggered release. Everything CI checks has to be green, and what goes to PyPI is the very file that
+# CI has installed and started. The eval gate itself needs a model: run `thinqee eval` and `thinqee report`
+# before tagging. The upload runs only where a PYPI_API_TOKEN secret is configured.
 on:
   push:
     tags: ["v*"]
 
+permissions:
+  contents: read
+
 jobs:
   gate:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -e ".[dev,agents,ingest,api,observability,mcp]"
-      - run: ruff check src tests
-      - run: pytest -q
-      - name: Gate self-test (a broken refusal must fail the build)
-        run: thinqee eval --self-test --kb examples/qee
+    uses: ./.github/workflows/ci.yml
 
   publish:
     needs: gate
     runs-on: ubuntu-latest
-    env:
-      PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: pip install build twine
-      - run: python -m build
+      - run: pip install twine
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: The tag has to name the version in pyproject.toml
+        run: ls "dist/thinqee-${GITHUB_REF_NAME#v}-py3-none-any.whl"
       - name: Publish to PyPI
-        if: ${{ env.PYPI_API_TOKEN != '' }}
+        # The token exists in this one step only, not while twine is installed.
         env:
           TWINE_USERNAME: __token__
           TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-        run: twine upload dist/*
+        run: |
+          if [ -z "$TWINE_PASSWORD" ]; then
+            echo "No PYPI_API_TOKEN configured: nothing published."
+            exit 0
+          fi
+          twine upload dist/*

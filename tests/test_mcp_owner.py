@@ -12,6 +12,7 @@ import hashlib
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -32,9 +33,7 @@ def _stub_answer(question: str, mode: str = "qa", page: str | None = None) -> As
 
 
 def _call(mcp, name: str, args: dict) -> str:
-    res = asyncio.run(mcp.call_tool(name, args))
-    content = res[0] if isinstance(res, tuple) else res
-    return content[0].text
+    return asyncio.run(mcp.call_tool(name, args)).content[0].text
 
 
 def _fingerprint(root: Path) -> dict:
@@ -125,6 +124,14 @@ def test_token_never_appears_in_errors_or_logs(monkeypatch, tmp_path) -> None:
     assert "the-wrong-token" not in msg and TOKEN not in msg and "401" in msg
 
 
+def test_a_server_that_redirects_is_an_error_with_a_number() -> None:
+    """`http://` often ends in one. Following it would send the token a second time, to another address."""
+    client = httpx.Client(base_url="http://test", transport=httpx.MockTransport(
+        lambda request: httpx.Response(301, headers={"location": "https://test/"})))
+    with pytest.raises(RuntimeError, match="301"):
+        RemoteOwnerBackend("http://test", TOKEN, client=client).queue_list("pending")
+
+
 # --- local backend: reads the queue.db, drafts in-process, never writes the KB -----------------
 
 def test_local_backend_reads_queue_db(monkeypatch, tmp_path) -> None:
@@ -158,6 +165,15 @@ def test_draft_note_returns_content_and_never_writes(monkeypatch, tmp_path) -> N
     assert d["filename"] == "methods/voice.md"
     assert "signed: false" in d["content"] and "drafted_by: ai:" in d["content"]
     assert _fingerprint(FIXTURE) == before           # the KB is byte-identical over the MCP path
+
+
+def test_draft_note_never_names_an_existing_note(monkeypatch, tmp_path) -> None:
+    """An agent writes the file it is told to. That must not be a note the owner has signed."""
+    note = next(FIXTURE.glob("methods/*.md")).stem
+    be = _local_with_fake_draft(monkeypatch, tmp_path, topic=f"../methods/{note}")
+    assert be.draft_note("x?", [])["filename"] == f"methods/methods-{note}.md"
+    be = _local_with_fake_draft(monkeypatch, tmp_path, topic=note)
+    assert be.draft_note("x?", [])["filename"] == f"methods/{note}-2.md"
 
 
 def test_logistics_draft_returns_hint_not_file(monkeypatch, tmp_path) -> None:

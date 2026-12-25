@@ -69,7 +69,7 @@ def shell_header(active: str, *, face_html: str = _FACE_IMG, extra: str = "") ->
     shell is markup only. ``face_html`` swaps the brand glyph (see ``studio_header``); ``extra`` drops
     page-local controls in just before sign-out (the studio's status line + undo button)."""
     def nav(href: str, label: str) -> str:
-        cls = ' class="on"' if label == active else ""
+        cls = ' class="on" aria-current="page"' if label == active else ""
         return f'<a href="{href}"{cls}>{label}</a>'
 
     return (

@@ -1,6 +1,6 @@
 # Voice — Anna (fixture). The short lines the deployment speaks AS her, without asking the model.
 # The engine ships only neutral service copy, so anything left out here sounds like a machine.
-# `decline_line` is the one reply rendered WITHOUT the model — injections never reach it.
+# `decline_line` answers everything declined, unless the model repeats a line from guardrails.md.
 
 # String or per-language mapping (Q9.1) — a German question gets the German line; `en` is the fallback.
 decline_line:

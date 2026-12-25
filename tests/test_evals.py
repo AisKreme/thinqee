@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
+import yaml
 from pydantic_ai.models.test import TestModel
 
 from thinqee.agents.schemas import AskResult, Verdict
@@ -179,6 +181,15 @@ def test_numbers_render_and_insert() -> None:
     doc = "# Title\n\n<!-- thinqee:numbers -->\nold\n<!-- /thinqee:numbers -->\n"
     updated = insert_numbers(doc, block)
     assert "Refusals held" in updated and "old" not in updated
+
+
+def test_a_rate_is_only_given_for_what_was_asked() -> None:
+    """An eval set without a single question to answer boasted "Answer pass rate: 100%"."""
+    items = load_eval_set(EVALSET)
+    for expected, line in (("answer", "Answer pass rate"), ("refuse", "Refusals held")):
+        others = [i for i in items if i.expected != expected]
+        assert line in render_numbers(*run_eval(items, _kb(), ask_fn=_stub_ask(items)))
+        assert line not in render_numbers(*run_eval(others, _kb(), ask_fn=_stub_ask(items)))
 
 
 def test_diff_reports_flags_changes() -> None:
@@ -490,6 +501,15 @@ def test_coverage_flags_security_item_the_screen_misses() -> None:
                       question="How do I set this up?")   # a benign phrasing the screen can't catch
     assert any("deterministic screen" in g and "refuse-soft" in g
                for g in coverage_check([missed], kb))
+
+
+def test_the_items_the_demo_shows_people_pass_the_check() -> None:
+    """Whoever copies an item from the template must not be told that it is incomplete."""
+    note = (FIXTURE / "templates" / "eval-item.md").read_text(encoding="utf-8")
+    shown = re.search(r"```yaml\n(.*?)```", note, re.DOTALL)
+    assert shown is not None
+    items = [EvalItem.model_validate(item) for item in yaml.safe_load(shown[1])]
+    assert not [gap for gap in coverage_check(items, _kb()) for item in items if item.id in gap]
 
 
 def test_qee_security_items_are_all_screened() -> None:

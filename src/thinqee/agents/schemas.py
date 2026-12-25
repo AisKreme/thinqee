@@ -3,12 +3,16 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, field_validator
+from typing import Annotated
 
+from pydantic import AfterValidator, BaseModel, Field, field_validator
+
+from thinqee import lang
 from thinqee.kb.models import Lane, Provenance
+from thinqee.text import VisitorText
 
-# The one hard word cap for answers: it fills the persona-contract prompt AND is the ceiling this
-# schema enforces below (single source of truth — see agents/answerer.py). Change it here only.
+# The one word cap for answers: it fills the persona-contract prompt AND is what an answer is held to
+# (single source of truth — see agents/answerer.py). Change it here only.
 DEFAULT_WORD_CAP = 90
 
 # Caps for one conversation turn (QD1). Lives here — the lowest shared layer — so api, evals, and the
@@ -16,13 +20,15 @@ DEFAULT_WORD_CAP = 90
 MAX_TURN_Q_CHARS = 500
 MAX_TURN_A_CHARS = 2000
 
+LanguageTag = Annotated[str, AfterValidator(lang.base)]
+
 
 class Turn(BaseModel):
     """One prior conversation turn the browser held (QD1). The visitor's question and the answer it got
     back. Consumed ONLY by the condense step to resolve a follow-up — never a grounding source."""
 
-    q: str = Field(min_length=1, max_length=MAX_TURN_Q_CHARS)
-    a: str = Field(default="", max_length=MAX_TURN_A_CHARS)
+    q: VisitorText = Field(min_length=1, max_length=MAX_TURN_Q_CHARS)
+    a: VisitorText = Field(default="", max_length=MAX_TURN_A_CHARS)
 
 
 class Verdict:
@@ -50,12 +56,12 @@ class GateResult(BaseModel):
 
 
 class Answer(BaseModel):
-    """Answerer output: cite-or-abstain, hard-capped, in the question's language."""
+    """Answerer output: cite-or-abstain, in the question's language."""
 
     answer: str
     verdict: str = Field(default=Verdict.ANSWER, description="answer | decline | no_coverage")
     sources: list[str] = Field(default_factory=list, description="cited note paths")
-    language: str = Field(default="en", description="ISO-ish language tag (e.g. 'en', 'de')")
+    language: LanguageTag = Field(default="en", description="ISO-ish language tag (e.g. 'en', 'de')")
     template_refs: list[str] = Field(default_factory=list)
 
     @field_validator("verdict")
@@ -63,16 +69,6 @@ class Answer(BaseModel):
     def _known_verdict(cls, v: str) -> str:
         if v not in Verdict.ALL:
             raise ValueError(f"verdict must be one of {Verdict.ALL}, got {v!r}")
-        return v
-
-    @field_validator("answer")
-    @classmethod
-    def _within_word_cap(cls, v: str) -> str:
-        words = len(v.split())
-        if words > DEFAULT_WORD_CAP:
-            raise ValueError(
-                f"answer is {words} words; hard cap is {DEFAULT_WORD_CAP}. Tighten it."
-            )
         return v
 
 
@@ -84,7 +80,7 @@ class Perspective(BaseModel):
     counter: str = Field(default="", description="the strongest counter-position they take seriously")
     would_change: str = Field(default="", description="what would change their mind")
     sources: list[str] = Field(default_factory=list)
-    language: str = "en"
+    language: LanguageTag = "en"
 
 
 class AskResult(BaseModel):
@@ -100,10 +96,19 @@ class AskResult(BaseModel):
     cached: bool = False
 
 
+def _slugify(text: str) -> str:
+    slug = "".join(c if c.isalnum() else "-" for c in text.lower())
+    return "-".join(filter(None, slug.split("-")))[:60] or "untitled"
+
+
+# The topic becomes the name of a file, and the model that chose it has read somebody else's website.
+Topic = Annotated[str, AfterValidator(_slugify)]
+
+
 class SourceDraft(BaseModel):
     """Librarian distill output — the *delta*, never a summary (principle 5)."""
 
-    topic: str = Field(description="short kebab-case topic slug")
+    topic: Topic = Field(description="short kebab-case topic slug")
     takeaways: str = Field(description="what THIS persona would take from the source; not a summary")
     differ_questions: list[str] = Field(
         description="pointed questions to the owner about where they differ, referencing their notes"
@@ -117,7 +122,7 @@ class SourceDraft(BaseModel):
 class SiteDraft(BaseModel):
     """Librarian site-distill output — a factual summary of one of the owner's OWN pages (Q4.2)."""
 
-    topic: str = Field(description="short kebab-case topic slug for the page")
+    topic: Topic = Field(description="short kebab-case topic slug for the page")
     title: str = Field(description="human-readable page title")
     page_path: str = Field(description="site-relative path, e.g. /pricing")
     summary: str = Field(description="factual, list-friendly summary of what the page is / offers")
@@ -126,7 +131,7 @@ class SiteDraft(BaseModel):
 class TemplateDraft(BaseModel):
     """Librarian synthesize output — an original artifact in the owner's format (never a canvas)."""
 
-    topic: str = Field(description="short kebab-case topic slug")
+    topic: Topic = Field(description="short kebab-case topic slug")
     concept: str
     known_as: list[str] = Field(default_factory=list)
     template_markdown: str = Field(description="list-based, plain-language; Mermaid if visual")
@@ -155,7 +160,7 @@ class GapQuestions(BaseModel):
 class GapDraft(BaseModel):
     """Interviewer output — a first-person note drafted from the owner's answers. Always unsigned."""
 
-    topic: str = Field(description="short kebab-case topic slug")
+    topic: Topic = Field(description="short kebab-case topic slug")
     type: str = Field(description="method | value | position | logistics | source")
     body: str = Field(description="the note body, first person, in the owner's words")
     concept: str | None = None

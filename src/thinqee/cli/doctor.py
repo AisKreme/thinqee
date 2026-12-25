@@ -18,11 +18,13 @@ from rich.console import Console
 from rich.markup import escape
 from rich.panel import Panel
 
+from thinqee import voice
+
 console = Console()
 
 _OK, _WARN, _FAIL = "[green]✓[/green]", "[yellow]⚠[/yellow]", "[red]✗[/red]"
 _EXTRAS = [("agents", "pydantic_ai"), ("api", "fastapi"), ("ingest", "pypdf"),
-           ("mcp", "mcp"), ("observability", "opentelemetry")]
+           ("mcp", "mcp"), ("observability", "opentelemetry.sdk")]
 
 
 class _Report:
@@ -33,6 +35,13 @@ class _Report:
         if status is _FAIL:
             self.fails += 1
         console.print(f"{status} [bold]{label}[/bold]" + (f"  [dim]{escape(detail)}[/dim]" if detail else ""))
+
+
+def _installed(module: str) -> bool:
+    try:
+        return importlib.util.find_spec(module) is not None
+    except ModuleNotFoundError:  # not even the package around it
+        return False
 
 
 def _ping(base_url: str) -> bool:
@@ -71,8 +80,8 @@ def run_doctor(kb_path: str | Path | None = None) -> int:
                            ("interviewer model", settings.for_interviewer()),
                            ("librarian model", settings.for_librarian()),
                            ("digest model", settings.for_digest())):
-        if derived is settings:
-            continue  # not set → the role follows the main model, nothing extra to check
+        if derived.model == settings.model:
+            continue  # the role follows the main model, nothing extra to check
         r.line(_OK, label, derived.model)
         backend_ok = _check_backend(r, derived, PROVIDER_ENV) and backend_ok
 
@@ -91,22 +100,28 @@ def run_doctor(kb_path: str | Path | None = None) -> int:
                ("/".join(langs) + site) if langs else "none — the widget shows a plain input box")
         r.line(_OK if kb.voice else _WARN, "voice",
                "voice.yaml present" if kb.voice else "none — refusals use neutral engine copy")
+        _check_examples(r, settings)
 
+    _check_prompts(r, settings)
     _check_face(r, settings)
 
     for extra, module in _EXTRAS:
-        present = importlib.util.find_spec(module) is not None
+        present = _installed(module)
         r.line(_OK if present else _WARN, f"extra: {extra}",
-               "installed" if present else escape(f"absent — pip install 'thinqee[{extra}]'"))
+               "installed" if present else f"absent — pip install 'thinqee[{extra}]'")
 
     _check_data_dir(r, settings)
     _check_owner_mcp(r)
 
-    # A public deployment (owner token set) with no visible privacy notice — a nudge, not a gate (Q22).
-    if os.environ.get("THINQEE_OWNER_TOKEN") and not os.environ.get("THINQEE_PRIVACY_NOTE"):
+    _check_owner_token(r)
+
+    # A public deployment (owner token set) whose privacy line is still the engine's — a nudge, not a gate.
+    ours = {"", *(words["privacy"] for words in voice.UI_STRINGS.values())}
+    if os.environ.get("THINQEE_OWNER_TOKEN") and ours >= {
+            voice.ui_strings(kb, code)["privacy"] for code in voice.UI_STRINGS}:
         r.line(_WARN, "privacy",
-               "THINQEE_PRIVACY_NOTE is empty — set a visible notice for a public deployment "
-               "(see docs/privacy-annex.md)")
+               "no privacy line of your own under the widget — set THINQEE_PRIVACY_NOTE, or `privacy` per "
+               "language in voice.yaml (https://github.com/AisKreme/thinqee/blob/main/docs/privacy-annex.md)")
 
     if not env_ok or not backend_ok or r.fails:
         _next_steps()
@@ -117,22 +132,37 @@ def run_doctor(kb_path: str | Path | None = None) -> int:
 
 def _check_backend(r: _Report, settings, provider_env: dict) -> bool:
     if settings.is_custom_endpoint:
-        r.line(_OK, "backend", f"custom endpoint · model {settings.model}")
-        return True
+        return _check_model(r, settings, _OK, f"custom endpoint · model {settings.model}")
     if ":" not in settings.model:
         r.line(_FAIL, "backend", f"AI_MODEL={settings.model!r} is a bare name — use 'provider:model' "
                "(e.g. mistral:mistral-small-latest) or set AI_BASE_URL for a local endpoint")
         return False
     prefix = settings.provider_prefix
     if prefix not in provider_env:
-        r.line(_WARN, "backend", f"provider {prefix!r} unknown to the preflight — deferring to pydantic-ai")
-        return True
+        return _check_model(r, settings, _WARN,
+                            f"provider {prefix!r} unknown to the preflight — deferring to pydantic-ai")
     env_name = provider_env[prefix]
     if settings.api_key or os.environ.get(env_name):
-        r.line(_OK, "backend", f"hosted {settings.model} · key present")
-        return True
+        return _check_model(r, settings, _OK, f"hosted {settings.model} · key present")
     r.line(_FAIL, "backend", f"AI_MODEL={settings.model!r} needs a key — set AI_API_KEY or {env_name}")
     return False
+
+
+def _check_model(r: _Report, settings, mark: str, detail: str) -> bool:
+    """Build the client for real, which contacts nobody. A setting that cannot work and a provider
+    package that is missing show up here instead of at the first question."""
+    from thinqee.config import ConfigError
+
+    try:
+        from thinqee.backend import build_model
+        build_model(settings)
+    except ConfigError as exc:
+        r.line(_FAIL, "backend", str(exc))
+        return False
+    except ImportError:
+        pass  # a lean install; the list of extras below says so
+    r.line(mark, "backend", detail)
+    return True
 
 
 def _check_kb(r: _Report, settings):
@@ -162,9 +192,38 @@ def _check_lint(r: _Report, kb) -> None:
     if errors:
         r.line(_FAIL, "copyright lint", "; ".join(errors[:2]))
     else:
-        warnings = ladder_watch(kb)
-        r.line(_WARN if warnings else _OK, "copyright lint",
-               warnings[0] if warnings else "clean · retrieval still fits in the context")
+        r.line(_OK, "copyright lint", "clean")
+    warnings = ladder_watch(kb)
+    r.line(_WARN if warnings else _OK, "size", " ".join(warnings) or "the notes still fit into a question")
+
+
+def _check_examples(r: _Report, settings) -> None:
+    """The example notes from `init` are signed, so they answer as if the owner had written them."""
+    from thinqee.kb.loader import unfinished_files
+
+    files = unfinished_files(settings.kb_path)
+    if files:
+        r.line(_WARN, "examples", f"still the text from 'thinqee init' in {', '.join(files)} "
+               "(search for DELETE)")
+
+
+def _check_prompts(r: _Report, settings) -> None:
+    """A prompt of your own that cannot be read fails every question. One with a name of its own does nothing."""
+    from thinqee.agents.prompts import load_prompt_text, names
+    from thinqee.config import ConfigError
+
+    used = []
+    for path in sorted(Path(settings.prompts_dir).glob("*.md")):
+        if path.stem in names():
+            try:
+                load_prompt_text(path.stem, override_dir=path.parent)
+                used.append(path.stem)
+            except ConfigError as exc:
+                r.line(_FAIL, "prompts", str(exc))
+        elif path.name != "README.md":
+            r.line(_WARN, "prompts", f"{path.name} does nothing, the engine knows: {', '.join(names())}")
+    if used:
+        r.line(_OK, "prompts", f"your own: {', '.join(used)}")
 
 
 def _check_face(r: _Report, settings) -> None:
@@ -178,6 +237,17 @@ def _check_face(r: _Report, settings) -> None:
         r.line(_FAIL, "face", str(exc))
 
 
+def _check_owner_token(r: _Report) -> None:
+    """`serve` refuses to start with a token like this. In a container that is an endless restart."""
+    from thinqee.api.owner import check_owner_token
+    from thinqee.config import ConfigError
+
+    try:
+        check_owner_token()
+    except ConfigError as exc:
+        r.line(_FAIL, "owner token", str(exc))
+
+
 def _check_owner_mcp(r: _Report) -> None:
     """Only when an owner-MCP context is configured (Q18): report the two env vars it reads. Silent
     otherwise — a plain persona fork never needs them."""
@@ -186,6 +256,10 @@ def _check_owner_mcp(r: _Report) -> None:
     if not server_url and not token:
         return  # no owner-MCP context — nothing to report
     if server_url:
+        from thinqee.mcp.owner import IN_THE_CLEAR, sent_in_the_clear
+
+        if sent_in_the_clear(server_url):
+            r.line(_WARN, "owner token", IN_THE_CLEAR)
         r.line(_OK if token else _FAIL, "owner MCP (remote)",
                f"{server_url} · token set" if token
                else f"{server_url} · THINQEE_OWNER_TOKEN missing — 'thinqee mcp --owner' will fail")

@@ -135,11 +135,8 @@ class _FakeCache:
 
 
 def test_cached_side_makes_no_compute_call() -> None:
-    from thinqee.api.cache import cache_key
-
-    key = cache_key("q", kb_sha="sha1", prompt_version="v6", model_id="m", mode="qa", page=None)
     payload = {"verdict": "answer", "answer": "cached", "sources": [{"path": "a.md", "title": "A"}]}
-    cache = _FakeCache({key: payload})
+    cache = _FakeCache({"q@this-kb": payload})
     counter = RunCounter()
     calls: list[str] = []
 
@@ -147,14 +144,24 @@ def test_cached_side_makes_no_compute_call() -> None:
         calls.append(q)
         return DiffAnswer("answer", (), "computed")
 
-    hit = cached_ask("q", cache=cache, kb_sha="sha1", prompt_version="v6", model_id="m",
-                     compute=compute, counter=counter)
+    hit = cached_ask("q", cache=cache, key="{}@this-kb".format, compute=compute, counter=counter)
     assert hit == DiffAnswer("answer", ("a.md",), "cached")
     assert calls == [] and counter.misses == 0
-    # a different sha misses → compute runs, counted
-    miss = cached_ask("q", cache=cache, kb_sha="OTHER", prompt_version="v6", model_id="m",
-                      compute=compute, counter=counter)
+    # another knowledge base misses → compute runs, counted
+    miss = cached_ask("q", cache=cache, key="{}@other-kb".format, compute=compute, counter=counter)
     assert miss.text == "computed" and calls == ["q"] and counter.misses == 1
+
+
+def test_two_sides_with_the_same_notes_ask_once() -> None:
+    """A commit that touched no note was asked twice, and a model rewords: a change where there is none."""
+    texts = iter(["Said once.", "Said differently."])
+    counter = RunCounter()
+
+    def ask(q: str) -> DiffAnswer:
+        return cached_ask(q, cache=_FakeCache({}), key="{}@same-kb".format, counter=counter,
+                          compute=lambda _: DiffAnswer("answer", (), next(texts)))
+
+    assert run_diff(["q"], ask, ask).changed() == [] and counter.misses == 1
 
 
 # ── git materialization ───────────────────────────────────────────────────────────────────────────

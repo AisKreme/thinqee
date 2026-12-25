@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 from pathlib import Path
 
 from thinqee.appshell import SHELL_CSS, studio_header  # the shared navbar, imported downward
@@ -38,8 +39,7 @@ FACE_BUNDLE = _FACE_DIR / "widget.js"      # offline copy of the bundle, served 
 FACE_DESIGNER_JS = _FACE_DIR / "qee-face-designer.js"  # the ONE shared designer module (studio + fork)
 CORE_COPY = _FACE_DIR / "qee-core.js"      # a copy the harness can load under `thinqee face preview`
 
-# The two canonical embed snippets — the served `/` and EMBEDDING.md use these verbatim
-# (dogfooding: if the docs drift, the app's own page breaks).
+# The short embed snippets, for a page on the server's own address. EMBEDDING.md has them verbatim.
 EMBED_SNIPPET = ('<qee-terminal></qee-terminal>\n'
                  '<script type="module" src="/widget.js"></script>')
 EMBED_SNIPPET_CHAT = ('<qee-chat></qee-chat>\n'
@@ -84,17 +84,23 @@ def widget_block(faces: Faces | None = None) -> str:
     """The injected face block: SVG + scoped CSS + the #qee-spec gaze data. No renderer — the core mounts."""
     faces = faces if faces is not None else load_faces()
     svg, css = render_widget_svg(faces)
-    spec = json.dumps(widget_spec(faces), separators=(",", ":"))
+    spec = json.dumps(widget_spec(faces), separators=(",", ":")).replace("<", "\\u003c")
     return (f'<span class="qee-face">{svg}</span>'
             f"<style>{css}</style>"
             f'<script type="application/json" id="qee-spec">{spec}</script>')
+
+
+def _in_template(html: str) -> str:
+    """``html`` as it has to be written inside the template literal that holds it in the skins. The schema lets
+    nothing through that needs this. It is here for the day somebody adds a field and forgets."""
+    return html.replace("\\", "\\\\").replace("`", "\\`").replace("${", "\\${")
 
 
 def build_bundle(faces: Faces | None = None) -> str:
     """Assemble the served bundle: the core + both skins (each with the face block injected), wrapped in
     one IIFE. Each skin carries its own double-registration guard (safe to include twice). The face block
     is injected into every skin from the ONE builder — no second SVG path."""
-    block = widget_block(faces)
+    block = _in_template(widget_block(faces))
     core = _strip_js(CORE_JS.read_text(encoding="utf-8"))
     terminal = _strip_js(_inject(TERMINAL_JS.read_text(encoding="utf-8"), block))
     chat = _strip_js(_inject(CHAT_JS.read_text(encoding="utf-8"), block))
@@ -131,12 +137,19 @@ def rendered_bundle(faces: Faces | None = None) -> str:
     return build_bundle(faces)
 
 
-def bundle_etag(faces: Faces | None = None) -> str:
-    """ETag over BOTH the resolved faces.json and the bundle — a face change AND a code deploy each bust
-    the browser cache (Q4.0 condition 2)."""
-    faces_bytes = resolve_faces_path().read_bytes()
-    bundle = rendered_bundle(faces).encode("utf-8")
-    return '"' + hashlib.sha256(faces_bytes + bundle).hexdigest()[:16] + '"'
+def write_preview(directory: Path) -> None:
+    """The offline studio as a folder of files, wearing the face of the workspace."""
+    faces = load_faces()
+    shutil.copytree(_FACE_DIR, directory, ignore=shutil.ignore_patterns("*.py", "__pycache__"), dirs_exist_ok=True)
+    studio = bake_studio(STUDIO_HTML.read_text(encoding="utf-8"), faces)
+    (directory / "faces.json").write_bytes(resolve_faces_path().read_bytes())
+    (directory / "widget.js").write_text(build_bundle(faces), encoding="utf-8")
+    (directory / "studio.html").write_text(studio, encoding="utf-8")
+
+
+def bundle_etag(bundle: str) -> str:
+    """A new face and a new version each change the bundle, and with it the browser's copy."""
+    return '"' + hashlib.sha256(bundle.encode("utf-8")).hexdigest()[:16] + '"'
 
 
 def check_widget_sync() -> bool:

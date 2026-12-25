@@ -126,13 +126,16 @@ def test_engine_ships_no_voice_only_service_copy() -> None:
     first_person = re.compile(r"\b(I|I'm|I'll|I've|my|mine|me)\b", re.IGNORECASE)
     # The same shape rule covers the widget chrome the engine ships built-in (UI_STRINGS, Q20): those
     # are neutral *service* strings ("thinking", "sources"), so a first-person one would be voice.
+    german_first_person = re.compile(r"\b(ich|mir|mich|mein\w*|wir|uns\w*)\b", re.IGNORECASE)
     candidates = {
         **voice.NEUTRAL,
+        **{f"{key} (de)": voice.line(key, lang="de") for key in voice.KEYS},
         **{f"ui[{lang}].{key}": text
            for lang, strings in voice.UI_STRINGS.items() for key, text in strings.items()},
     }
     offenders = [
-        f"{key}: {text!r}" for key, text in candidates.items() if first_person.search(text)
+        f"{key}: {text!r}" for key, text in candidates.items()
+        if first_person.search(text) or german_first_person.search(text)
     ]
     assert offenders == [], (
         "the engine's default user-facing lines speak in the first person — that is persona voice, "

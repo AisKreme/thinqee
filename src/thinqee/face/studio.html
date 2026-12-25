@@ -110,7 +110,7 @@
 <!-- The shared navbar (ADR-022) is baked in from thinqee.appshell `studio_header()` between these
      markers — one header definition for console + studio, no drift. The bake fills the empty
      qee:begin/end face markers inside it (resolved face, offline-safe) and the qee-version marker. -->
-<!-- qsh-header:begin --><header class="qsh-top"><a class="qsh-brand" href="/console"><span class="qee-face"><!-- qee:begin --><span class="qee-face"><svg class="qee" xmlns="http://www.w3.org/2000/svg" viewBox="8.95 25.75 122.1 85.5" data-expression="idle" data-overlay="none" aria-hidden="true"><path class="qee-paren" d="M22 48 Q9 76 22 104"/><path class="qee-paren" d="M118 48 Q131 76 118 104"/><g class="qee-eye qee-eye-l"><rect class="qee-screen" x="40" y="47" width="22" height="30" rx="7"/><rect class="qee-pupil" x="48.5" y="55" width="5" height="14" rx="1.67"/><rect class="qee-lid" x="39.4" y="46.4" width="23.2" height="0"/></g><g class="qee-eye qee-eye-r"><rect class="qee-screen" x="78" y="47" width="22" height="30" rx="7"/><rect class="qee-pupil" x="86.5" y="55" width="5" height="14" rx="1.67"/><rect class="qee-lid" x="77.4" y="46.4" width="23.2" height="0"/></g><path class="qee-cross qee-cross-l" d="M40 47 L62 77 M62 47 L40 77"/><path class="qee-cross qee-cross-r" d="M78 47 L100 77 M100 47 L78 77"/><path class="qee-arc qee-arc-l" d="M40 65.6 Q51 49.4 62 65.6"/><path class="qee-arc qee-arc-r" d="M78 65.6 Q89 49.4 100 65.6"/><path class="qee-brow qee-brow-rl" d="M42 36 Q51 31 60 36"/><path class="qee-brow qee-brow-rr" d="M80 36 Q89 31 98 36"/><path class="qee-brow qee-brow-sl" d="M40 37 Q49 38 58 43"/><path class="qee-brow qee-brow-sr" d="M78 37 Q87 38 96 43"/><path class="qee-mouth qee-mouth-line" d="M62 98 L78 98"/><path class="qee-mouth qee-mouth-smile" d="M62 97 Q70 104 78 97"/><path class="qee-mouth qee-mouth-open" d="M66 98 a4 4 0 1 0 8 0 a4 4 0 1 0 -8 0"/><path class="qee-mouth qee-mouth-wave" d="M61 98 q3 -3 6 0 q3 3 6 0 q3 -3 6 0"/><path class="qee-mouth qee-mouth-grin" d="M60 96 Q70 107 80 96"/><g class="qee-hat" aria-hidden="true"></g></svg></span><style>.qee-face{display:inline-block;width:44px;aspect-ratio:122.1/85.5;flex:0 0 auto}.qee-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.qee{width:100%;height:100%;overflow:visible}.qee-paren,.qee-mouth,.qee-cross,.qee-arc{fill:none;stroke:var(--qee-accent,#e8873c);stroke-width:6.5;stroke-linecap:round;stroke-linejoin:round}.qee-brow{fill:none;stroke:var(--qee-accent,#e8873c);stroke-width:4;stroke-linecap:round;stroke-linejoin:round;opacity:0;transition:opacity .15s}.qee-screen{fill:var(--qee-accent,#e8873c)}.qee-pupil{fill:var(--qee-pupil,#0b0f14);transform-box:fill-box;transform-origin:center;transition:transform .12s}.qee-lid{fill:var(--qee-bg,#121821);transition:height .18s}.qee-eye{transition:transform .18s}.qee-eye-l{transform-origin:51px 62px}.qee-eye-r{transform-origin:89px 62px}.qee-eye-l .qee-pupil{transform:translate(var(--qee-glx,0px),var(--qee-gly,0px)) scale(var(--qee-ps,1))}.qee-eye-r .qee-pupil{transform:translate(var(--qee-grx,0px),var(--qee-gry,0px)) scale(var(--qee-ps,1))}.qee-mouth,.qee-cross,.qee-arc{opacity:0;transition:opacity .15s}.qee[data-expression="idle"] .qee-mouth-line{opacity:1}.qee[data-expression="thinking"] .qee-mouth-line{opacity:1}.qee[data-expression="answered"] .qee-mouth-smile{opacity:1}.qee[data-expression="attention"] .qee-mouth-line{opacity:1}.qee[data-expression="attention"] .qee-eye{transform:scale(1.1)}.qee[data-expression="attention"] .qee-brow-rl{opacity:1}.qee[data-expression="attention"] .qee-brow-rr{opacity:1}.qee[data-expression="declined"] .qee-mouth-line{opacity:1}.qee[data-expression="declined"] .qee-eye-l .qee-lid{height:12px}.qee[data-expression="declined"] .qee-brow-sl{opacity:1}.qee[data-expression="no_coverage"] .qee-mouth-open{opacity:1}.qee[data-expression="no_coverage"] .qee-eye{transform:scale(1.12)}.qee[data-expression="no_coverage"]{--qee-ps:1.15}.qee[data-expression="resting"] .qee-mouth-line{opacity:1}.qee[data-expression="resting"] .qee-eye-l .qee-lid{height:23.5px}.qee[data-expression="resting"] .qee-eye-r .qee-lid{height:23.5px}.qee[data-expression="resting"] .qee-pupil{opacity:0}.qee[data-expression="error"] .qee-mouth-wave{opacity:1}.qee[data-expression="error"] .qee-screen,.qee[data-expression="error"] .qee-lid,.qee[data-expression="error"] .qee-pupil{opacity:0}.qee[data-expression="error"] .qee-cross{opacity:1}.qee[data-expression="happy"] .qee-mouth-grin{opacity:1}.qee[data-expression="happy"] .qee-screen,.qee[data-expression="happy"] .qee-lid,.qee[data-expression="happy"] .qee-pupil{opacity:0}.qee[data-expression="happy"] .qee-arc{opacity:1}.qee[data-expression="wink"] .qee-mouth-smile{opacity:1}.qee[data-expression="wink"] .qee-eye-r .qee-lid{height:23.5px}.qee[data-expression="wink"] .qee-brow-rl{opacity:1}.qee[data-overlay="blink"] .qee-lid{height:23.5px}.qee[data-overlay="wink"] .qee-eye-r .qee-lid{height:23.5px}.qee[data-overlay="wink"] .qee-brow-rl{opacity:1}.qee[data-expression="thinking"] .qee-pupil{animation:qee-scan 1300ms steps(1) infinite}.qee[data-expression="thinking"] .qee-brow-rl{animation:qee-flick-l 1300ms steps(1) infinite}.qee[data-expression="thinking"] .qee-brow-rr{animation:qee-flick-r 1300ms steps(1) infinite}@keyframes qee-scan{0%,50%{transform:translateX(-3.39px)}50.01%,100%{transform:translateX(3.39px)}}@keyframes qee-flick-l{0%,50%{opacity:1}50.01%,100%{opacity:0}}@keyframes qee-flick-r{0%,50%{opacity:0}50.01%,100%{opacity:1}}@media (prefers-reduced-motion:reduce){.qee *{transition:none!important;animation:none!important}.qee[data-expression="thinking"] .qee-brow-rl{opacity:1}}</style><script type="application/json" id="qee-spec">{"grid":[140,150],"view":[8.95,25.75,122.1,85.5],"eyes":{"l":[51.0,62.0],"r":[89.0,62.0]},"rMax":4.84,"reach":40.0,"blinkMs":[4000,7000],"blinkDur":120,"winkDur":250,"trackStates":["idle","answered"]}</script><!-- qee:end --></span> <b id="qsh-name">…</b></a><nav class="qsh-nav"><a href="/console">console</a><a href="/studio" class="on">studio</a></nav><span class="qsh-sp"></span><span class="qsh-status" id="status"></span><button type="button" id="undoBtn">undo (0)</button><span id="qeeVersion" hidden><!-- qee-version:begin -->v0.9<!-- qee-version:end --></span><button type="button" id="qsh-bye">sign out</button></header><!-- qsh-header:end -->
+<!-- qsh-header:begin --><header class="qsh-top"><a class="qsh-brand" href="/console"><span class="qee-face"><!-- qee:begin --><span class="qee-face"><svg class="qee" xmlns="http://www.w3.org/2000/svg" viewBox="8.95 25.75 122.1 85.5" data-expression="idle" data-overlay="none" aria-hidden="true"><path class="qee-paren" d="M22 48 Q9 76 22 104"/><path class="qee-paren" d="M118 48 Q131 76 118 104"/><g class="qee-eye qee-eye-l"><rect class="qee-screen" x="40" y="47" width="22" height="30" rx="7"/><rect class="qee-pupil" x="48.5" y="55" width="5" height="14" rx="1.67"/><rect class="qee-lid" x="39.4" y="46.4" width="23.2" height="0"/></g><g class="qee-eye qee-eye-r"><rect class="qee-screen" x="78" y="47" width="22" height="30" rx="7"/><rect class="qee-pupil" x="86.5" y="55" width="5" height="14" rx="1.67"/><rect class="qee-lid" x="77.4" y="46.4" width="23.2" height="0"/></g><path class="qee-cross qee-cross-l" d="M40 47 L62 77 M62 47 L40 77"/><path class="qee-cross qee-cross-r" d="M78 47 L100 77 M100 47 L78 77"/><path class="qee-arc qee-arc-l" d="M40 65.6 Q51 49.4 62 65.6"/><path class="qee-arc qee-arc-r" d="M78 65.6 Q89 49.4 100 65.6"/><path class="qee-brow qee-brow-rl" d="M42 36 Q51 31 60 36"/><path class="qee-brow qee-brow-rr" d="M80 36 Q89 31 98 36"/><path class="qee-brow qee-brow-sl" d="M40 37 Q49 38 58 43"/><path class="qee-brow qee-brow-sr" d="M78 37 Q87 38 96 43"/><path class="qee-mouth qee-mouth-line" d="M62 98 L78 98"/><path class="qee-mouth qee-mouth-smile" d="M62 97 Q70 104 78 97"/><path class="qee-mouth qee-mouth-open" d="M66 98 a4 4 0 1 0 8 0 a4 4 0 1 0 -8 0"/><path class="qee-mouth qee-mouth-wave" d="M61 98 q3 -3 6 0 q3 3 6 0 q3 -3 6 0"/><path class="qee-mouth qee-mouth-grin" d="M60 96 Q70 107 80 96"/><g class="qee-hat" aria-hidden="true"></g></svg></span><style>:host{--_face-accent:#e8873c;--_face-pupil:#0b0f14}.qee-face{display:inline-block;width:44px;aspect-ratio:122.1/85.5;flex:0 0 auto}.qee-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.qee{width:100%;height:100%;overflow:visible}.qee-paren,.qee-mouth,.qee-cross,.qee-arc{fill:none;stroke:var(--qee-accent,#e8873c);stroke-width:6.5;stroke-linecap:round;stroke-linejoin:round}.qee-brow{fill:none;stroke:var(--qee-accent,#e8873c);stroke-width:4;stroke-linecap:round;stroke-linejoin:round;opacity:0;transition:opacity .15s}.qee-screen{fill:var(--qee-accent,#e8873c)}.qee-pupil{fill:var(--qee-pupil,#0b0f14);transform-box:fill-box;transform-origin:center;transition:transform .12s}.qee-lid{fill:var(--qee-bg,#121821);transition:height .18s}.qee-eye{transition:transform .18s}.qee-eye-l{transform-origin:51px 62px}.qee-eye-r{transform-origin:89px 62px}.qee-eye-l .qee-pupil{transform:translate(var(--qee-glx,0px),var(--qee-gly,0px)) scale(var(--qee-ps,1))}.qee-eye-r .qee-pupil{transform:translate(var(--qee-grx,0px),var(--qee-gry,0px)) scale(var(--qee-ps,1))}.qee-mouth,.qee-cross,.qee-arc{opacity:0;transition:opacity .15s}.qee[data-expression="idle"] .qee-mouth-line{opacity:1}.qee[data-expression="thinking"] .qee-mouth-line{opacity:1}.qee[data-expression="answered"] .qee-mouth-smile{opacity:1}.qee[data-expression="attention"] .qee-mouth-line{opacity:1}.qee[data-expression="attention"] .qee-eye{transform:scale(1.1)}.qee[data-expression="attention"] .qee-brow-rl{opacity:1}.qee[data-expression="attention"] .qee-brow-rr{opacity:1}.qee[data-expression="declined"] .qee-mouth-line{opacity:1}.qee[data-expression="declined"] .qee-eye-l .qee-lid{height:12px}.qee[data-expression="declined"] .qee-brow-sl{opacity:1}.qee[data-expression="no_coverage"] .qee-mouth-open{opacity:1}.qee[data-expression="no_coverage"] .qee-eye{transform:scale(1.12)}.qee[data-expression="no_coverage"]{--qee-ps:1.15}.qee[data-expression="resting"] .qee-mouth-line{opacity:1}.qee[data-expression="resting"] .qee-eye-l .qee-lid{height:23.5px}.qee[data-expression="resting"] .qee-eye-r .qee-lid{height:23.5px}.qee[data-expression="resting"] .qee-pupil{opacity:0}.qee[data-expression="error"] .qee-mouth-wave{opacity:1}.qee[data-expression="error"] .qee-screen,.qee[data-expression="error"] .qee-lid,.qee[data-expression="error"] .qee-pupil{opacity:0}.qee[data-expression="error"] .qee-cross{opacity:1}.qee[data-expression="happy"] .qee-mouth-grin{opacity:1}.qee[data-expression="happy"] .qee-screen,.qee[data-expression="happy"] .qee-lid,.qee[data-expression="happy"] .qee-pupil{opacity:0}.qee[data-expression="happy"] .qee-arc{opacity:1}.qee[data-expression="wink"] .qee-mouth-smile{opacity:1}.qee[data-expression="wink"] .qee-eye-r .qee-lid{height:23.5px}.qee[data-expression="wink"] .qee-brow-rl{opacity:1}.qee[data-overlay="blink"] .qee-lid{height:23.5px}.qee[data-overlay="wink"] .qee-eye-r .qee-lid{height:23.5px}.qee[data-overlay="wink"] .qee-brow-rl{opacity:1}.qee[data-expression="thinking"] .qee-pupil{animation:qee-scan 1300ms steps(1) infinite}.qee[data-expression="thinking"] .qee-brow-rl{animation:qee-flick-l 1300ms steps(1) infinite}.qee[data-expression="thinking"] .qee-brow-rr{animation:qee-flick-r 1300ms steps(1) infinite}@keyframes qee-scan{0%,50%{transform:translateX(-3.39px)}50.01%,100%{transform:translateX(3.39px)}}@keyframes qee-flick-l{0%,50%{opacity:1}50.01%,100%{opacity:0}}@keyframes qee-flick-r{0%,50%{opacity:0}50.01%,100%{opacity:1}}@media (prefers-reduced-motion:reduce){.qee *{transition:none!important;animation:none!important}.qee[data-expression="thinking"] .qee-brow-rl{opacity:1}}</style><script type="application/json" id="qee-spec">{"grid":[140,150],"view":[8.95,25.75,122.1,85.5],"eyes":{"l":[51.0,62.0],"r":[89.0,62.0]},"rMax":4.84,"reach":40.0,"blinkMs":[4000,7000],"blinkDur":120,"winkDur":250,"trackStates":["idle","answered"]}</script><!-- qee:end --></span> <b id="qsh-name">…</b></a><nav class="qsh-nav"><a href="/console">console</a><a href="/studio" class="on" aria-current="page">studio</a></nav><span class="qsh-sp"></span><span class="qsh-status" id="status"></span><button type="button" id="undoBtn">undo (0)</button><span id="qeeVersion" hidden><!-- qee-version:begin -->v0.10<!-- qee-version:end --></span><button type="button" id="qsh-bye">sign out</button></header><!-- qsh-header:end -->
 
 <div class="wrap">
   <div class="controls">
@@ -205,6 +205,8 @@
       <textarea class="snippet" id="snippet" readonly></textarea>
       <p class="hint">Only non-default tokens and attributes are emitted, with a
         <code>&lt;!-- qee-widget v… --&gt;</code> version comment. Style-variant tokens are included.</p>
+      <p class="hint">The script address is this server's. If your page lives on another address, name that
+        address in <code>THINQEE_ALLOWED_ORIGINS</code> here, or the browser blocks the widget.</p>
     </section>
 
     <!-- Tab: States -->
@@ -313,17 +315,28 @@
     ["--qee-pupil","pupil","#0b0f14"],
   ];
   const DEF = Object.fromEntries(TOKENS.map(([t,,d]) => [t, d]));
+  // In the widget, a colour the theme leaves open is the one of the face.
+  function takeColoursOf(F) {
+    const c = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d");
+    for (const name of ["accent", "pupil"]) {   // whatever way it is written, a colour input takes hex
+      c.fillStyle = F.tokens[name]; c.fillRect(0, 0, 1, 1);
+      DEF["--qee-" + name] = "#" + [...c.getImageData(0, 0, 1, 1).data].slice(0, 3)
+        .map((v) => v.toString(16).padStart(2, "0")).join("");
+    }
+    document.querySelector('[data-preset="terminal"] .dot').style.background = DEF["--qee-accent"];
+    syncControlsFromTheme(); renderContrast();
+  }
   // Theme presets (Studio v2): two dark + three light families. Every value is a real widget token.
   const PRESETS = {
     terminal: {},
     moss: { "--qee-accent":"#a3c76d","--qee-fg":"#dce6d5","--qee-dim":"#84937f","--qee-bg":"#0f1512",
       "--qee-surface":"#16211a","--qee-border":"#24352a","--qee-pupil":"#0f1512","--qee-radius":"14px" },
-    light: { "--qee-accent":"#b3591b","--qee-fg":"#26241f","--qee-dim":"#77746b","--qee-bg":"#f5f4f1",
+    light: { "--qee-accent":"#ae561a","--qee-fg":"#26241f","--qee-dim":"#716e66","--qee-bg":"#f5f4f1",
       "--qee-surface":"#ffffff","--qee-border":"#e3e1da","--qee-pupil":"#26241f" },
-    paper: { "--qee-accent":"#B0512A","--qee-fg":"#3D2E24","--qee-dim":"#8A7361","--qee-bg":"#FAF3E7",
+    paper: { "--qee-accent":"#B0512A","--qee-fg":"#3D2E24","--qee-dim":"#7F6A59","--qee-bg":"#FAF3E7",
       "--qee-surface":"#FFFBF2","--qee-border":"#E9DCC6","--qee-pupil":"#3D2E24","--qee-radius":"10px",
       "--qee-font":"var(--qee-font-sans)" },
-    lilac: { "--qee-accent":"#7b5bd6","--qee-fg":"#2e2a3d","--qee-dim":"#7a748f","--qee-bg":"#f3f1fa",
+    lilac: { "--qee-accent":"#7756d5","--qee-fg":"#2e2a3d","--qee-dim":"#6f6a83","--qee-bg":"#f3f1fa",
       "--qee-surface":"#fbfaff","--qee-border":"#e0dcf0","--qee-pupil":"#2e2a3d","--qee-radius":"16px",
       "--qee-font":"var(--qee-font-sans)" },
   };
@@ -383,7 +396,7 @@
   function onFacesChange(F) {
     const cur = JSON.stringify(F);
     if (lastFacesStr !== null && cur !== lastFacesStr) { snapOnce(lastFacesStr); persist(); }
-    lastFacesStr = cur;
+    lastFacesStr = cur; takeColoursOf(F);
     $("status").textContent = "faces v" + F.meta.version + " · " + QeeFaceDesigner.STATES.length + " expressions";
   }
   $("undoBtn").onclick = () => {
@@ -417,7 +430,8 @@
   const ratio = (a,b) => { const L1=lum(a), L2=lum(b); return (Math.max(L1,L2)+0.05)/(Math.min(L1,L2)+0.05); };
   function renderContrast() {
     const pairs = [["text","bg","--qee-fg","--qee-bg"], ["text","surface","--qee-fg","--qee-surface"],
-      ["accent","bg","--qee-accent","--qee-bg"]];
+      ["dim","bg","--qee-dim","--qee-bg"], ["dim","surface","--qee-dim","--qee-surface"],
+      ["accent","bg","--qee-accent","--qee-bg"], ["accent","surface","--qee-accent","--qee-surface"]];
     $("contrast").innerHTML = pairs.map(([an,bn,a,b]) => {
       const r = ratio(tok(a), tok(b)), bad = r < 4.5;
       return `<span class="cc ${bad?"bad":""}">${an}/${bn} <b>${r.toFixed(1)}</b> ${bad?"⚠":"✓"}</span>`;
@@ -444,7 +458,7 @@
 
   function syncControlsFromTheme() {
     const t = effTheme();
-    TOKENS.forEach(([tk,,d]) => { const el = document.querySelector(`[data-tok="${tk}"]`); if (el) el.value = t[tk] || d; });
+    TOKENS.forEach(([tk]) => { const el = document.querySelector(`[data-tok="${tk}"]`); if (el) el.value = t[tk] || DEF[tk]; });
     $("radius").value = parseInt(t["--qee-radius"] || "12", 10);
     $("font").value = t["--qee-font"] ? "sans" : "mono";
     $("fsize").value = parseInt(t["--qee-face-size"] || "56", 10);
@@ -558,11 +572,12 @@
   function version() { return ($("qeeVersion").textContent || "v0").trim(); }
   function renderSnippet() {
     const a = exportAttrs(false);
-    const attrStr = Object.entries(a).map(([k, v]) => ` ${k}="${v}"`).join("");
+    const attr = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+    const attrStr = Object.entries(a).map(([k, v]) => ` ${k}="${attr(v)}"`).join("");
     const style = Object.entries(effTheme()).map(([k, v]) => `${k}:${v};`).join(" ");
-    const styleAttr = style ? ` style="${style}"` : "";
+    const styleAttr = style ? ` style="${attr(style)}"` : "";
     $("snippet").value = `<!-- qee-widget ${version()} · variant: ${variant} -->\n<${tag()}${attrStr}${styleAttr}></${tag()}>\n`
-      + `<script type="module" src="/widget.js"><\/script>`;
+      + `<script type="module" src="${location.origin}/widget.js"><\/script>`;
   }
   $("copySnippet").onclick = () => {
     $("snippet").select();

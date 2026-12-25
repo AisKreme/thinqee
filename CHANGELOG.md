@@ -6,6 +6,303 @@ and 1.0.0 waits on the first observed real-world fork.
 
 ## [Unreleased]
 
+## [0.10.0rc1] — 2026-12-24 — Ready for a public link
+
+A release candidate. 0.10.0 follows once it has answered real visitors and the full eval gate has passed
+with the new default model. Until then the numbers in the README are those of 0.9, measured with
+the former one. Everything here was tested against a stand-in and a small local model, not with a hosted one.
+
+0.9.2 was installed from scratch, put under load and attacked, and most of what follows is what that
+turned up.
+
+### Before you upgrade
+
+- **Containers** no longer run as root. An existing volume has to be handed over once, or the server
+  cannot write to it. [`docs/deploy.md`](docs/deploy.md#upgrading-from-09) has the three commands.
+- **The MCP endpoint** answers at `/mcp`, where the documentation always had it, and no longer at
+  `/mcp/mcp`. It needs MCP SDK 2.
+- **Clients of `/api/ask`** can meet a new verdict, `unavailable`, with HTTP 503. The body has the same
+  shape as always, with a line to show in `answer`.
+- **The default model** is `mistral:mistral-small-latest`, because Mistral retires Medium in April 2027.
+  An instance that sets `AI_MODEL` keeps its model.
+- **Declines and "not in my notes"** are lines from `voice.yaml` and `guardrails.md` now, word for word.
+  Read yours again: `decline_line` also answers off-topic questions, and `no_coverage_line` every question
+  your notes don't cover. Neither should start with "No.", because you don't know the question.
+- **The widget** asks the server its script came from, no longer the address of the page it stands on. The
+  script tag needs `type="module"`, as every published snippet has it.
+- **Styles and tests that look into the widget** may need a change: the tag above an answer is a word in the
+  visitor's language now, no longer `no_coverage`. The API still says `no_coverage`.
+- **`THINQEE_DAILY_BUDGET`** counts the questions that may reach the model, answered or not.
+- **One visitor** gets 100 of these questions a day. If your own backend asks for all of its visitors, set
+  `THINQEE_RATE_PER_DAY=0`.
+- **Old questions are deleted** without a cron job: after 180 days if you have not reviewed them, after 90 if
+  you have, also those that became an eval question. `THINQEE_UNRESOLVED_DAYS` and `THINQEE_RESOLVED_DAYS`
+  change that. Go through `thinqee queue review` before you start the new version.
+- **`THINQEE_TRUST_PROXY`** is the number of proxies in front of the server. For one proxy that is `1`,
+  as before.
+- **`THINQEE_OWNER_TOKEN`** needs at least 32 characters, or the server does not start.
+- **`faces.json`** may hold colours, path data and plain SVG shapes. If yours has more, the start-up log says
+  what, and there is no widget until it is gone. `thinqee doctor` tells you beforehand.
+- **The colours of the widget** are those of your `faces.json` now, and a token on `:root` reaches it. If you
+  have an old `--qee-…` in the stylesheet of your site that never did anything, it does now.
+- **The answer cache** starts empty, because its keys are made differently. `PROMPT_VERSION` is no longer
+  needed.
+
+### The widget works on a page of your own
+
+`EMBEDDING.md` described two ways to put the widget on a website, and on a page with another address than
+the thinqee server neither worked. The script loaded and then sent its questions to the page's own server.
+The iframe showed the owner's sign-in, because `/` has been the admin app since 0.9. The widget now asks the
+server its script came from, the guide covers other addresses, and the studio exports the full address of the
+script. A page with a strict Content-Security-Policy names your server in `script-src` and `connect-src` and
+does not have to allow inline styles. An entry in `THINQEE_ALLOWED_ORIGINS` may end in a slash.
+`thinqee init` explains the embedding in the README of the new workspace. `EMBEDDING.md` also says what React and
+Next.js need, tried in an app of its own.
+
+Used with a keyboard, a screen reader, a phone and a server that fails, it had these mistakes:
+
+- An answer the widget did not expect, HTTP 422 or 500, showed as "undefined". In the corner chat every
+  question after a long answer ended that way, because the widget sent back more than the server takes.
+- The terminal shows the question above the answer and empties the input. A slow answer to an earlier question
+  no longer replaces the one to the latest.
+- After a vote with the keyboard, the focus was gone and `Escape` no longer closed the chat. A vote for
+  "helpful" gets a word of thanks too.
+- On a site that changes pages without loading them again, the corner chat kept the suggestions of the first.
+- On a touch screen every button is 44 px or more, as promised, and iOS no longer zooms into the input.
+  The arrows for a vote were 13 px wide.
+- Three of the studio's themes and the warm one in `EMBEDDING.md` had text below the contrast that
+  WCAG asks for. The studio now checks every pair of colours. In its snippet, a quote in the tagline ended
+  the attribute.
+
+The widget contacts the server its script came from and nobody else. An answer with a Mermaid diagram used
+to make it load a library from a CDN into the page it stands on, 27 files, only to draw an empty box. The
+diagram now shows as its source. A long word or address in an answer wraps instead of being cut off. Code and
+bold text look like that, where the backticks and asterisks of your notes used to stand. A link in an answer
+stays text, because the model could make up where it leads.
+
+### In the visitor's language
+
+"What was your first project?" counted as German, because *was* is a German word, and "Welche Erfahrung hat
+Anna mit Scrum?" as English. Whoever asked that and got no answer read a line in the wrong language. The
+words of both languages now count against each other. Where a question tells nothing ("Preise?"), the
+language of the widget decides, also in the cache.
+
+- The tag above an answer is a word, "no note" or "keine Notiz" instead of `no_coverage`. The privacy line,
+  the names a screen reader says and the parts of a perspective come in both languages too. They used to be
+  English on every page.
+- `language` in a reply is the language of the text in it. A German refusal was marked as English.
+- [`docs/configuration.md`](docs/configuration.md) lists every text of the widget and shows how to add a
+  language.
+
+### Several visitors at once
+
+Eight questions at a time were enough to lose some: 6 to 11 out of 32 failed or never came back. A
+model's HTTP client is tied to the event loop that opened its connections, and every thread had its own.
+All model calls now share one loop. Identical questions asked at the same moment share one result, also
+a failed one, and `/healthz` answers while every thread is waiting for the model.
+
+A visitor's question had no time limit, up to six attempts, and ended in a bare 500. It now gets
+`THINQEE_ANSWER_TIMEOUT` seconds in all (25 by default), waits out a provider's rate limit once and ends
+in the verdict `unavailable`, with a line the persona can voice. The log names the kind of failure,
+never the question. Evals and the command line keep their patience.
+
+### Limits that hold
+
+- The daily budget is taken before the model is asked. Parallel questions used to see the same count and
+  pass together, and a follow-up was rewritten by the model before anyone looked at the budget.
+- One address could use up the 500 questions of a day in 49 minutes, and everybody else read that the budget
+  is spent. `THINQEE_RATE_PER_DAY` gives a visitor 100 of them, refilled around the clock. The log says once
+  a day when the budget is gone, and once if all visitors seem to share one address because
+  `THINQEE_TRUST_PROXY` is not set.
+- The rate limit used to trust the first `X-Forwarded-For` entry, which a client can write itself. It now
+  counts from the proxy that is trusted. An IPv6 /64 is one caller, and idle callers are forgotten.
+- The mounted MCP endpoint goes through the same cache, rate limit and budget as `/api/ask`. It used to
+  call the pipeline directly. It also checks the `Origin` header against `THINQEE_ALLOWED_ORIGINS`.
+- A request body is limited to 1 MB. It used to be read whole before any other limit applied.
+- A failure that nobody waits for any more stays out of the log too, instead of being printed by Python
+  with the question in it.
+- `THINQEE_OWNER_TOKEN` needs 32 random characters, as `SECURITY.md` always said. It is the only lock there
+  is, so the server stops with an explanation when it is shorter. It also stops for anything but ASCII
+  characters, which used to lock the owner out. `thinqee doctor` reports both.
+- No website can put the login page, the console or the studio into a frame. `THINQEE_ALLOWED_ORIGINS` used
+  to allow that, though it is meant for the widget. The login page and the console run their own script only.
+- `AI_API_KEY` is handed to the provider and no longer copied into the environment, where every child
+  process inherited it. The start-up banner of pydantic-ai is off: it looks for updates online.
+
+### No answer, nothing made up
+
+An answer needs a signed source, and code checks that since 0.9. When the model abstained, its own sentence
+went out unchecked, and with it whatever it had made up or been talked into repeating. Now the visitor
+reads a sentence the owner wrote: the line from `guardrails.md` if the model repeated one word for word,
+otherwise `decline_line` or `no_coverage_line`.
+
+`thinqee init` asks the owner for these lines and for the suggested questions. What is still a question
+there ("DELETE ME — how do you …") counts as not set, so no visitor reads it. They get a neutral sentence,
+in German for a German question. `thinqee doctor` names every file that still holds text from `init`,
+because the example notes are signed and answer as if the owner had written them.
+
+### It says that it is an AI
+
+Asked "Are you an AI?", the demo said "No. I answer from my notes, and that's the whole job." A model that
+speaks as the persona even claimed to be human. The engine now recognises the question, in English and German
+without a model, and answers with the notice every visitor sees at first contact. The gatekeeper recognises it
+in other words and other languages. `ai_notice` rewords both, and nothing silences them.
+
+In the widget, an answer the model wrote is now marked for machines as well, with `digitalSourceType` from
+schema.org. The EU AI Act asks for both in Art. 50.
+
+### A corrected note is never answered from the old cache
+
+The cache key used the git commit of the knowledge base. A container has none, so after a correction the
+old answer could stay for 30 days, while in a larger repository every unrelated commit emptied the cache.
+The key now covers what the notes and prompts say and how the model is asked. `thinqee diff` benefits
+too: it used to compare an edit that was not committed yet with itself.
+
+### How the model is asked
+
+`AI_REASONING_EFFORT`, `AI_TEMPERATURE` and `AI_MAX_OUTPUT_TOKENS` reach the model as written.
+`AI_OUTPUT_MODE=json_schema` is for endpoints that cannot be forced to call a tool. The three belong to
+`AI_MODEL`, so a role with a model of its own starts from that model's defaults. `AI_MODEL_FAST` also holds for
+`thinqee mcp` and for the suggested questions answered at the start. `thinqee doctor` and
+the start of the server name a setting that cannot work, and a lean install names the missing extra
+again instead of crashing. `docs/deploy.md` shows how to use any OpenAI-compatible provider.
+
+### What a visitor can type
+
+A question is read by a model, by your terminal and, with `thinqee mcp --owner`, by your coding agent.
+Control characters could clear the terminal of whoever listed the queue. Unicode tag characters could carry
+instructions that a model reads and no human sees. A `[/b]` was enough to crash `thinqee queue review`. The
+server now removes everything that cannot be seen before it goes anywhere, and the queue does the same with
+what an older version stored. Every script and every emoji stays as it was typed.
+
+- `contact_email` takes one address. It used to take a list, and the follow-up would have gone to all of it.
+- `lang` understands `de-DE`. The lines for a rate limit or an outage used to come back in English.
+- Half a character or a `NaN` in a request ends in HTTP 422 instead of 500. Error messages name the field
+  and no longer repeat what was sent.
+
+### What you sign is what you see
+
+- A draft was written to a file the model named, and the model had just read somebody else's website. Such a
+  page could have it replace a signed note. A draft now stays in its folder and never takes the name of a note
+  that exists. The console and the owner tools for agents name a free file as well.
+- Characters that cannot be seen are left out when notes and your own prompts are read. A model reads them, so
+  a note from a pull request could tell it something its owner never saw.
+- `thinqee add --site` fetches web pages only. A sitemap with `file://` addresses could send files from your
+  computer to the model.
+- `drafted_by` names the model that wrote the draft, also with `AI_MODEL_INTERVIEWER`.
+- `---` inside a line of the frontmatter no longer ends it.
+- `faces.json` went into the widget unread. A face made by somebody else could bring a script along, and it
+  ran on every page with the widget and in the studio, where the owner is signed in. Every field is checked
+  now: a face is numbers, colours, path data and plain SVG shapes. The studio checks a file before it shows it.
+
+### What is stored, and for how long
+
+The privacy annex promised that old questions are deleted, but that took a cron job nobody was told to set
+up. The server now does it at the start and once a day. The annex also said that every question is stored
+and that feedback stores no text. In fact only a question without an answer is stored, one that was declined
+or one whose answer a visitor found unhelpful, and then with its text. It now says so in both languages, and
+names the cached answers and the traces, which contain every question. **If you have copied the old text into
+your privacy policy, replace it.**
+
+### Mistakes end in an explanation
+
+A note with broken frontmatter, the mistake every newcomer makes first, ended every command in a page of
+traceback. So did an eval set that does not parse and a file that is not saved as UTF-8. Each now ends in
+one message with the name of the file and the problem, and a byte order mark from a Windows editor is no
+problem at all. A numeric setting with a typo stops the start with its name. `THINQEE_TRUST_PROXY=true`
+used to count as no proxy, so that all visitors shared one allowance.
+
+`thinqee serve` says when the example notes of `thinqee init` are still there. They are signed, so that a new
+workspace works, and visitors get answers from them. `thinqee mcp --owner` and `doctor` say when the owner
+token would travel over `http://`. A knowledge base that gets too large is told so in words, no longer with the
+number of a planning note.
+
+A model that doesn't answer is explained in one sentence that names the setting to look at, in every command,
+in the console and in the server's log. A wrong key used to end in 450 lines of traceback.
+
+With an older Typer, such a traceback also printed the local variables, among them `AI_API_KEY`. If you
+have posted one anywhere, replace that key. No traceback shows local variables now, and the settings no
+longer print the key.
+
+### A small model on your own computer
+
+The README recommends one first, so all of this was tried with a small one (Qwen3.5 4B, in Ollama and in
+llama.cpp). It declined everything it has to decline, and it found these mistakes:
+
+- Ollama gives a model room for 4096 tokens on most machines. The demo needs more than twice that, so the
+  first question of a newcomer ended in an error about other settings. The guides name
+  `OLLAMA_CONTEXT_LENGTH` now, and so does the error.
+- Strict servers take one system message, at the beginning. After a reply that did not fit, the second try
+  brought another one along and was refused.
+- An answer of more than 90 words was sent back twice and then thrown away, although it was right. Now it is
+  sent back once, and a model that cannot do better may use up to twice as many. `thinqee eval` still counts
+  that as a failure.
+- "And on a site I don't control?" was asked just like that, without the question before it, and ended in a
+  decline. The prompt says in plainer words now when a follow-up needs rewriting, and shows examples. Of 14
+  follow-ups the small model resolved 6 before and 13 now. Complete questions still stay word for word.
+- `template_refs` names signed templates only. The sources have been checked since 0.9, the templates never.
+
+### What the gate measures
+
+`thinqee eval`, `diff` and `queue followup` sort the questions with `AI_MODEL_FAST` now, like the server. The
+gate graded refusals that visitors never got. Changing `AI_MODEL_FAST` also starts a fresh cache. One reply
+the model cannot get into the format fails that question and no longer the whole run. The numbers name the
+version and the models, a partial run doesn't replace them, and an eval set without questions to answer no
+longer claims 100%. `diff` asks once where both sides have the same notes.
+
+### Mail that is really sent
+
+- `thinqee queue followup` without a mail server reported its mails as sent and deleted the addresses for
+  it. `queue digest --email` reported a mail too. Both now say what is missing, and the address is kept. It
+  is also kept when the notes still have no answer or the mail server refuses.
+- The certificate of the mail server is checked. Before, anyone between the two could read the password.
+  Port 465 works, and a server that never answers no longer hangs the command.
+- You see the whole mail before you agree to it. The settings are in [`docs/deploy.md`](docs/deploy.md).
+
+### The console without a mouse
+
+The notes in the console opened with a click only, `Escape` did nothing, and an error came as a browser alert
+on top of the answers it was about. If the model failed, the window stayed open for good. It is a dialog now,
+with a focus that goes in and comes back, a label for every field and a place for errors. On a phone the
+tables scroll by themselves, no longer the whole page.
+
+### Your own face
+
+The widget, the favicon and the studio wear the face of your persona, also when the server is started from
+another folder. A `faces.json` with a mistake used to take the widget away without a word. The log says why.
+
+`thinqee face preview` showed the engine's face, whatever was in your workspace. It shows yours, and names a
+port that is taken.
+
+The shape of a face of your own reached the widget, its colours didn't: on every page it was the orange of
+thinqee's own face, also in a new workspace, whose face is meant to be grey. A theme on `:root` had no effect
+either, although the guide promised it. Both work, and the pickers and the contrast check in the studio start
+from the colours of your face. For Qee nothing changes.
+
+### Every setting in one place
+
+[`docs/configuration.md`](docs/configuration.md) explains all of them. Fourteen were known only to the code. A test
+fails when one is missing there. `OTEL_EXPORTER_OTLP_ENDPOINT` now means what OpenTelemetry says it means,
+the address of the collector. Traces used to be sent to an address where nobody took them.
+
+### Packages and containers
+
+- Every lower bound in `pyproject.toml` is the oldest version that has no known vulnerability and passes
+  the tests. The old bounds allowed 143 of them. CI tests and audits both ends of the range, every week,
+  and starts the documented deployment.
+- The images run without root or any other privilege, and Docker checks their health. Phoenix and Caddy
+  are pinned.
+- `thinqee init` pins the engine in `requirements.txt`, and its README links to the right repository.
+- The links in the README work on PyPI too. The guides no longer cite planning notes that nobody else can
+  read, and a new workspace links to the engine's guides instead of naming files it does not have.
+- `docker compose up -d api` no longer stops at a `DOMAIN` that only Caddy needs. `THINQEE_MCP=1`
+  without the MCP package says so instead of restarting forever.
+- What goes to PyPI is the very file that CI has installed in an empty folder and started. Dependabot brings
+  the pinned actions and images up to date once a month.
+- `thinqee doctor` no longer calls the observability extra installed when a part of it is missing.
+- It also reads the prompts of your own. One that isn't saved as UTF-8 fails every question, and one with a name
+  the engine doesn't know does nothing.
+
 ## [0.9.2] — 2026-07-19
 
 The README is also PyPI's project description, and the Qee face image was linked by a relative path

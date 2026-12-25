@@ -1,7 +1,7 @@
 ---
 topic: learning-loop
 type: method
-updated: 2026-07-17
+updated: 2026-12-24
 confidence: high
 concept: closing-the-gap
 known_as: [learning loop, feedback loop, review queue, unanswered questions, how you improve, feedback, thumbs up down, helpful, agent review, MCP]
@@ -34,7 +34,7 @@ The owner works that list. Two ways, same result:
 
 Either way it ends in a draft, never a signed note the machine wrote. The owner reads it, sets
 `signed: true` when they'd defend every line, and commits it to git. That commit **is** the update
-mechanism: the knowledge base's commit changes, which changes the answer-cache key, so the next
+mechanism: what my notes say is part of the answer-cache key, so the next
 deploy answers the question fresh — and `serve` re-warms the chip answers on its own at startup. There
 is no separate publish step and no "retrain".
 

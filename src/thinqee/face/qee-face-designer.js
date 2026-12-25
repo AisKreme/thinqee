@@ -1,6 +1,5 @@
-/* qee-face-designer.js — the ONE shared face-design module (Slice Q5, Auflage 4: one source, two
-   verpackungen). Extracted verbatim in behaviour from the old preview.html: a live, dependency-free JS
-   mirror of face/svg.py so geometry edits render instantly. Consumed BOTH by the owner `studio.html`
+/* qee-face-designer.js — the ONE shared face-design module: a live, dependency-free JS
+   mirror of face/svg.py, so geometry edits render instantly. Consumed BOTH by the owner `studio.html`
    (Face tab) and by the fork `qee-playground.html` — the slider/faceSVG logic lives here and nowhere
    else (an anti-drift grep test guards against a second inline copy). The authoritative bake is still
    Python (`thinqee face build-widget`); this is the design loop that writes faces.json. Vanilla only:
@@ -20,6 +19,23 @@
     ["r_max ratio",    ["geometry", "pupil", "r_max_ratio"],  0.1, 0.5, 0.02],
     ["blink min (ms)", ["geometry", "pupil", "blink_ms", 0],  1500, 9000, 250],
   ];
+
+  // People pass faces on, and these strings go into the page as markup. The same patterns as in
+  // face/schema.py, which checks the file again before the widget wears it.
+  const only = (pattern) => (value) => new RegExp(`^(?:${pattern})$`).test(value);
+  const isName = only(String.raw`[\w-]+`), isPath = only(String.raw`[MmLlHhVvCcSsQqTtAaZzEe\d\s.,+-]+`),
+    isShapes = only(String.raw`(?:\s*</?(?:g|path|circle|ellipse|rect|line|polyline|polygon)(?:\s+(?:d|cx|cy|r|rx|ry|x|y|x1|y1|x2|y2|width|height|points|transform|fill|stroke|stroke-width|opacity)="[\w\s.,#%()+-]*")*\s*/?>)*\s*`);
+  function check(F) {
+    const { mouths } = F.geometry, hats = F.hats || {}, bad = (what) => { throw new Error(what); };
+    [...Object.keys(mouths), ...Object.keys(hats)].forEach((k) => isName(k) || bad(`the name ${k}`));
+    Object.entries(mouths).forEach(([k, v]) => isPath(v) || bad(`mouths.${k} is no path`));
+    Object.entries(hats).forEach(([k, v]) => isShapes(v) || bad(`hats.${k} is more than plain shapes`));
+    STATES.forEach((s) => (F.expressions[s] && F.cli[s]) || bad(`the expression ${s} is missing`));
+    SLIDERS.forEach(([label, path]) => Number.isFinite(getPath(F, path)) || bad(`${label} is no number`));
+    ["blink", "wink"].forEach((k) => Number.isFinite(F.overlays[k].ms) || bad(`overlays.${k}.ms is no number`));
+    STATES.forEach((s) => faceSVG(F, s, [0, 0], [0, 0], null, null));
+  }
+  const esc = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
   const n = (v) => (Math.round(v * 100) / 100).toString();
   const getPath = (o, p) => p.reduce((a, k) => a[k], o);
@@ -145,7 +161,7 @@
 .qfd button.on { border-color: var(--qee-accent); color: var(--qee-accent); }
 .qfd .qfd-sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px;
   background: var(--qfd-bg); border: 1px solid var(--qfd-line); border-radius: 10px; padding: 14px; margin-bottom: 18px; }
-.qfd .qfd-slider { font-size: 12px; color: var(--qfd-dim); }
+.qfd .qfd-slider { display: block; font-size: 12px; color: var(--qfd-dim); }
 .qfd .qfd-slider input { width: 100%; }
 .qfd .qfd-slider b { color: var(--qfd-fg); }
 .qfd .qfd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; margin-bottom: 24px; }
@@ -235,15 +251,15 @@
     function renderTiles() {
       q(".qfd-grid").innerHTML = STATES.map((s) =>
         `<div class="qfd-tile" data-s="${s}"><div class="qfd-svg" data-face="${s}"></div>
-         <div class="qfd-name">${s}</div><div class="qfd-kao">${kao(F, s)}</div></div>`).join("");
+         <div class="qfd-name">${s}</div><div class="qfd-kao">${esc(kao(F, s))}</div></div>`).join("");
       q(".qfd-grid").querySelectorAll(".qfd-tile").forEach((t) =>
         (t.onclick = () => { winkUntil = performance.now() + F.overlays.wink.ms; }));
     }
     function renderSliders() {
       q(".qfd-sliders").innerHTML = SLIDERS.map(([label, path, min, max, step], i) => {
         const val = getPath(F, path);
-        return `<div class="qfd-slider"><label>${label}: <b data-sv="${i}">${n(val)}</b></label>
-          <input type="range" min="${min}" max="${max}" step="${step}" value="${val}" data-i="${i}"></div>`;
+        return `<label class="qfd-slider">${label}: <b data-sv="${i}">${n(val)}</b>
+          <input type="range" min="${min}" max="${max}" step="${step}" value="${val}" data-i="${i}"></label>`;
       }).join("");
       q(".qfd-sliders").querySelectorAll("input").forEach((inp) => (inp.oninput = () => {
         const i = +inp.dataset.i, val = +inp.value;
@@ -270,6 +286,7 @@
       });
     }
     function apply(faces) {
+      check(faces);  // the face on the page stays if this one is not right
       F = faces; PRISTINE = PRISTINE || JSON.parse(JSON.stringify(faces));
       renderSliders(); renderTiles(); renderHats();
       q(".qfd-status").textContent = `loaded · ${F.meta.character} v${F.meta.version}`;
@@ -286,7 +303,9 @@
     };
     q(".qfd-load").onchange = (e) => {
       const file = e.target.files[0]; if (!file) return;
-      file.text().then((t) => apply(JSON.parse(t)));
+      e.target.value = "";  // or the same file, corrected, would be no change
+      file.text().then((t) => apply(JSON.parse(t))).catch((err) => {
+        q(".qfd-status").textContent = `${file.name} was not loaded: ${err.message}`; });
     };
     q(".qfd-reset").onclick = () => { if (PRISTINE) apply(JSON.parse(JSON.stringify(PRISTINE))); };
 

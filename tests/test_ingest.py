@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from pydantic_ai.models.test import TestModel
 
 from thinqee.agents.librarian import book_stub, distill, synthesize, to_source_note, to_template_note
@@ -110,6 +111,19 @@ def test_strip_html_extracts_title_and_text() -> None:
     assert title == "My Page"
     assert "Hello world." in text
     assert "x=1" not in text  # script content dropped
+
+
+@pytest.mark.parametrize("scheme", ["file", "FILE"])
+def test_a_sitemap_cannot_name_a_file_of_the_owner(tmp_path, monkeypatch, scheme) -> None:
+    """Its addresses are fetched and sent to the model. `.env` is only a `file://` away."""
+    from thinqee.ingest import fetchers
+
+    secret = tmp_path / "secret.txt"
+    secret.write_text("the key")
+    address = secret.as_uri().replace("file", scheme, 1)
+    for fetch in (fetchers.fetch_url, fetchers.fetch_sitemap):
+        with pytest.raises(ValueError, match="http"):
+            fetch(address)
 
 
 def test_fetch_book_without_notes_returns_none_text() -> None:

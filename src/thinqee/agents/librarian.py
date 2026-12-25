@@ -36,7 +36,7 @@ def _owner_notes_context(kb: KnowledgeBase) -> str:
 def book_stub(provenance: Provenance, kb: KnowledgeBase) -> SourceDraft:
     """A no-text book yields differ-questions only — never invented takeaways (principle 1)."""
     return SourceDraft(
-        topic=_slugify(provenance.title),
+        topic=provenance.title,
         takeaways="",
         differ_questions=[
             f"What is the single idea you actually took from {provenance.title!r}?",
@@ -149,11 +149,6 @@ def synthesize(
         f"MATCHING NOTES:\n{notes_ctx}"
     )
     return _retry.run_sync(agent, prompt).output
-
-
-def _slugify(text: str) -> str:
-    slug = "".join(c if c.isalnum() else "-" for c in text.lower())
-    return "-".join(filter(None, slug.split("-")))[:60] or "untitled"
 
 
 def to_source_note(draft: SourceDraft, *, updated: date | None = None) -> str:

@@ -3,9 +3,13 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Annotated
 
+from pydantic import AfterValidator, BaseModel, Field
+
+from thinqee import lang
 from thinqee.agents.schemas import Turn
+from thinqee.text import ONE_ADDRESS, VisitorText
 
 MAX_QUESTION_CHARS = 500
 # The visitor's browser may carry a few recent turns for follow-up resolution (QD1). Bounded on
@@ -16,40 +20,43 @@ MAX_HISTORY_TURNS = 3
 # injection surface, like history. Client-supplied, ephemeral, identity-free (no PII — see EMBEDDING.md).
 MAX_CONTEXT_CHARS = 1000
 
+LanguageCode = Annotated[VisitorText, AfterValidator(lang.base)]
+
 
 class AskRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
-    lang: str | None = None
+    question: VisitorText = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
+    lang: LanguageCode | None = Field(default=None, max_length=35)  # the longest tag there is (RFC 5646)
     mode: str = Field(default="qa", pattern="^(qa|perspective)$")
     # The one context field the chat skin may send (Q4.3): the current page path. No referrer,
     # no identity — a single string that nudges retrieval toward the matching site-note.
-    page: str | None = Field(default=None, max_length=512)
+    page: VisitorText | None = Field(default=None, max_length=512)
     # Opt-in only, for a single follow-up when a note ships (Slice 05). Never required.
-    contact_email: str | None = Field(default=None, max_length=254)
+    contact_email: VisitorText | None = Field(default=None, max_length=254, pattern=ONE_ADDRESS)
     # Prior turns the browser held (QD1). Empty = a first turn (byte-identical to the pre-QD1 path).
     # Consumed ONLY by the condense step to resolve the follow-up; never a grounding source.
     history: list[Turn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
     # Optional app context (QD2): free-form "where the user is" the embedder supplies. Distinct from
     # `page` (which nudges retrieval toward a site-note) — `context` feeds the condense step to sharpen
     # the question. Consumed ONLY by condense; never grounds the answer. No PII (see EMBEDDING.md).
-    context: str | None = Field(default=None, max_length=MAX_CONTEXT_CHARS)
+    context: VisitorText | None = Field(default=None, max_length=MAX_CONTEXT_CHARS)
 
 
 class FeedbackRequest(BaseModel):
     """One bit of feedback on an *answered* question (Q16). No free-text field exists — the question is
     the identifier (the server re-derives the cached answer from it), never a comment box."""
 
-    question: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
+    question: VisitorText = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
     signal: str = Field(pattern="^(up|down)$")
+    lang: LanguageCode | None = Field(default=None, max_length=35)
     mode: str = Field(default="qa", pattern="^(qa|perspective)$")
-    page: str | None = Field(default=None, max_length=512)
+    page: VisitorText | None = Field(default=None, max_length=512)
     # Whether the rated answer came from a rewritten follow-up (QD1). For a rewritten turn the
     # `question` above is the RESOLVED question (so the cache key matches); this bit lets the review
     # queue tell "bad answer" apart from "bad resolution". Identity-free — it's a single boolean.
     rewritten: bool = False
     # The same app context sent on the matching /api/ask (QD2), so the feedback finds the same cache
     # entry (context rides in the key). Optional; omitted for context-free asks.
-    context: str | None = Field(default=None, max_length=MAX_CONTEXT_CHARS)
+    context: VisitorText | None = Field(default=None, max_length=MAX_CONTEXT_CHARS)
 
 
 class Source(BaseModel):

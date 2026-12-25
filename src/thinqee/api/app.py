@@ -25,23 +25,41 @@ would break body/param detection.
 """
 
 import json as _json
+import logging
 import os
+from datetime import date
 from typing import Any, Callable
 
 from thinqee import voice
-from thinqee.config import Settings, get_settings
+from thinqee.config import ConfigError, Settings, env_number, get_settings
 
 # The rate-limit and budget lines are spoken AS the persona, so the engine keeps only neutral
 # service copy (thinqee/voice.py) and the persona voices them in its `voice.yaml`. Same reason there
 # are no default chips here: a suggested question only makes sense for the persona answering it, so
 # chips come from `chips.yaml`. In both cases an env var still overrides. A persona that sets
 # neither still works — it just gets a plain free-text box and a machine's phrasing, which is honest.
-DEFAULT_PRIVACY_NOTE = "Questions may be logged anonymously."  # a service notice, not a voice
+
+# No client of this API sends more; the longest body it knows is the transcript of an owner's interview.
+MAX_BODY_BYTES = 1_000_000
+
+# Verdicts that are not an answer to the question but a state of the service. Every other one is a 200.
+_STATUS_FOR_VERDICT = {"rate_limited": 429, "unavailable": 503}
+
+_log = logging.getLogger("thinqee")
 
 
 def _csv(name: str, default: list[str]) -> list[str]:
     raw = os.environ.get(name)
     return [x.strip() for x in raw.split(",") if x.strip()] if raw else default
+
+
+def _languages(kb) -> list[str]:
+    """Every language this deployment speaks: the built-ins, whatever the persona registered, and any
+    language that only has chips. A new one needs no engine change."""
+    from thinqee import lang
+
+    with_chips = [code for code in kb.chips if code != "site"] if kb is not None else []
+    return list(dict.fromkeys([*lang.codes(kb), *with_chips]))
 
 
 def _chips(kb, lang: str) -> list[str]:
@@ -107,16 +125,22 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     resolution without a model (the default builds the fast model lazily, only on a request that carries
     history or context)."""
     from fastapi import FastAPI, Request
+    from fastapi.exceptions import RequestValidationError
     from fastapi.middleware.cors import CORSMiddleware
     from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
     from starlette.concurrency import run_in_threadpool
+    from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 
-    from thinqee.api.cache import Cache, cache_key
+    from thinqee.agents.retry import time_limit
+    from thinqee.agents.trouble import explain
+    from thinqee.api.cache import Cache, answer_keys
+    from thinqee.api.caller import caller, trusted_proxies
     from thinqee.api.queue import QueueLog
     from thinqee.api.ratelimit import RateLimiter
     from thinqee.api.schemas import AskRequest, AskResponse, ConfigResponse, FeedbackRequest
     from thinqee.api.singleflight import SingleFlight
     from thinqee.kb.loader import load_kb
+    from thinqee.lang import interface
 
     from thinqee.observability import setup_tracing
 
@@ -134,20 +158,24 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     cache = Cache(settings.data_dir / "cache.db")
     queue = QueueLog(settings.data_dir / "queue.db")
     limiter = RateLimiter(
-        rate_per_min=int(os.environ.get("THINQEE_RATE_PER_MIN", "10")),
-        burst=int(os.environ.get("THINQEE_RATE_BURST", "5")),
+        rate_per_min=env_number("THINQEE_RATE_PER_MIN", "10"),
+        burst=env_number("THINQEE_RATE_BURST", "5"),
     )
+    # The same per day, for questions that reach the model: an allowance that refills around the clock.
+    per_day = env_number("THINQEE_RATE_PER_DAY", "100")
+    day_limiter = RateLimiter(rate_per_min=per_day / 1440, burst=per_day)
     # Feedback (Q16) has its own tighter, separate bucket: a click is cheaper than a question, and it
     # must not eat the ask allowance. Dedupe on the answer key already caps the queue damage per answer.
     feedback_limiter = RateLimiter(rate_per_min=5, burst=5)
     singleflight = SingleFlight()
-    daily_budget = int(os.environ.get("THINQEE_DAILY_BUDGET", "500"))
+    trusted_proxies()  # read per request, but a typo has to stop the start: all visitors would count as one
+    daily_budget = env_number("THINQEE_DAILY_BUDGET", "500")
+    # Seconds a visitor's question may take in all, however many model calls it needs.
+    answer_timeout = env_number("THINQEE_ANSWER_TIMEOUT", "25", float)
     # The 429/budget lines are resolved per-request so they can mirror the caller's `lang` (Q9.1).
     mailto = os.environ.get("THINQEE_CONTACT_EMAIL")
-    origins = _csv("THINQEE_ALLOWED_ORIGINS", [])
-    # Only trust X-Forwarded-For when explicitly behind a proxy (Caddy sets it); otherwise a client
-    # could spoof the header to evade the per-IP rate limit.
-    trust_proxy = os.environ.get("THINQEE_TRUST_PROXY") == "1"
+    # A browser sends its origin without the slash an address copied from it ends in.
+    origins = [o.rstrip("/") for o in _csv("THINQEE_ALLOWED_ORIGINS", [])]
 
     # Optional remote MCP transport (ADR-009): mount the persona's MCP server on this service so it
     # inherits the cache, rate limit, budget guard, and tracing. Opt-in to keep the default lean.
@@ -156,10 +184,25 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     if os.environ.get("THINQEE_MCP") == "1":
         from contextlib import asynccontextmanager
 
+        try:
+            from mcp.server.transport_security import TransportSecuritySettings
+        except ImportError:
+            raise ConfigError("THINQEE_MCP=1 needs the MCP extra: pip install 'thinqee[mcp]'") from None
+
         from thinqee.mcp.server import build_mcp_server
 
-        mcp_server = build_mcp_server(ask_fn, persona_name=settings.persona_name)
-        mcp_http = mcp_server.streamable_http_app()
+        async def ask_over_mcp(question: str, mode: str, request: Request) -> AskResponse:
+            return await answer(AskRequest(question=question, mode=mode), caller(request))
+
+        mcp_server = build_mcp_server(ask_over_mcp, persona_name=settings.persona_name)
+        # Stateless: both tools are single questions, so there is no session worth keeping in memory
+        # for an anonymous caller. The Origin check is what the MCP spec asks for (a web page must not
+        # drive this endpoint through a visitor's browser); the Host check is off because the server
+        # cannot know the public name a reverse proxy gives it.
+        mcp_http = mcp_server.streamable_http_app(
+            stateless_http=True,
+            transport_security=TransportSecuritySettings(validate_host=False, allowed_origins=origins),
+        )
 
         @asynccontextmanager
         async def _mcp_lifespan(_app):  # noqa: ANN001 — FastAPI lifespan signature
@@ -181,6 +224,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type"],
     )
+    app.add_middleware(RequestBodyLimitMiddleware, max_body_size=MAX_BODY_BYTES)
     app.state.kb = kb
     app.state.ask_fn = ask_fn  # tests may swap this
     app.state.cache = cache
@@ -188,16 +232,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
 
     base_url = os.environ.get("THINQEE_BASE_URL", "")  # instance config: turns site page_path → href
 
-    def _key(question: str, mode: str, page: str | None, context: str | None = None) -> str:
-        return cache_key(
-            question,
-            kb_sha=kb.manifest.kb_commit_sha,
-            prompt_version=settings.prompt_version,
-            model_id=settings.model_id,
-            mode=mode,
-            page=page,
-            context=context,
-        )
+    key = answer_keys(settings, kb)
 
     def _lookup(question: str, mode: str, page: str | None,
                 context: str | None = None) -> dict | None:
@@ -205,57 +240,74 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         by the store rule below, a non-`site` answer — page-independent, so it's valid for any page.
         This is what lets one warmed chip serve every page instead of one cache entry per URL. ``context``
         (QD2) rides inside the key, so different app context never collides."""
-        for k in (_key(question, mode, page, context), _key(question, mode, None, context)):
-            hit = cache.get(k)
+        for p in (page, None):
+            hit = cache.get(key(question, mode=mode, page=p, context=context))
             if hit is not None:
                 return hit
         return None
 
     @app.get("/healthz")
-    def healthz() -> dict:
+    async def healthz() -> dict:  # async: must answer even while every worker thread awaits the model
         return {"status": "ok", "notes": kb.manifest.note_count, "kb": kb.manifest.kb_commit_sha}
 
     @app.get("/api/config", response_model=ConfigResponse)
     def config() -> ConfigResponse:
-        from thinqee import lang, voice
-
-        # Every language this deployment speaks: the registry's built-ins (en, de) plus anything the
-        # persona registered, and any language that only has chips. Chips and widget chrome are keyed
-        # off that one set, so a new persona language needs no engine change.
-        chip_langs = [c for c in kb.chips if c != "site"] if kb is not None else []
-        langs = list(dict.fromkeys([*lang.codes(kb), *chip_langs]))
+        langs = _languages(kb)
         return ConfigResponse(
             persona_name=settings.persona_name,
             chips={code: _chips(kb, code) for code in langs if _chips(kb, code)},
             strings={code: voice.ui_strings(kb, code) for code in langs},
             mailto=mailto,
-            privacy_note=os.environ.get("THINQEE_PRIVACY_NOTE", DEFAULT_PRIVACY_NOTE),
+            privacy_note=voice.ui_strings(kb, "en")["privacy"],
         )
 
-    @app.post("/api/ask", response_model=AskResponse)
-    async def ask(req: AskRequest, request: Request) -> AskResponse | JSONResponse:
-        # Returns AskResponse normally; a raw JSONResponse on the 429 path (serialization is driven
-        # by response_model=AskResponse either way — the union just keeps the type-checker honest).
-        xff = request.headers.get("x-forwarded-for", "").split(",")[0].strip() if trust_proxy else ""
-        ip = xff or (request.client.host if request.client else "unknown")
-        if not limiter.allow(ip):
-            # Rate-limited before any resolution: nothing was rewritten, so resolved == the sent question.
-            return JSONResponse(
-                status_code=429,
-                content=AskResponse(answer=voice.line("rate_limited", kb, lang=req.lang or "en"),
-                                    verdict="rate_limited", language=req.lang or "en",
-                                    resolved_question=req.question).model_dump(),
-            )
+    def _notice(req: AskRequest, verdict: str, line: str) -> AskResponse:
+        """A line about the service in place of an answer. Never cached, and nothing was rewritten."""
+        text, language = voice.line_and_language(line, kb, req.lang)
+        return AskResponse(answer=text, verdict=verdict, language=language, resolved_question=req.question)
+
+    async def answer(req: AskRequest, asker: str) -> AskResponse:
+        """One question from one caller, through every guard. `/api/ask` and the remote MCP tools both
+        end here, so neither of them is a way around the rate limit or the budget."""
+        try:
+            with time_limit(answer_timeout), interface(req.lang):
+                return await _guarded(req, asker)
+        except Exception as exc:  # noqa: BLE001 — whatever broke, a visitor gets a clean reply
+            # Never the message itself: it may repeat the question or parts of the request.
+            _log.warning("question not answered: %s", explain(exc) or type(exc).__name__)
+            return _notice(req, "unavailable", "unavailable")
+
+    spent_on: date | None = None
+
+    def may_ask_model(asker: str) -> bool:
+        """One question's share of the day. The visitor's own comes first, so nobody can use up everybody's."""
+        nonlocal spent_on
+        if per_day and not day_limiter.allow(asker):
+            return False
+        if cache.budget_take(daily_budget):
+            return True
+        if spent_on != date.today():
+            spent_on = date.today()
+            _log.warning("All %s questions of today are used up (THINQEE_DAILY_BUDGET). Visitors get cached "
+                         "answers until tomorrow.", daily_budget)
+        return False
+
+    async def _guarded(req: AskRequest, asker: str) -> AskResponse:
+        if not limiter.allow(asker):
+            return _notice(req, "rate_limited", "rate_limited")
 
         # QD1/QD2: resolve a follow-up to a standalone question BEFORE the cache/pipeline, so routing and
         # the cache both see real words. No history AND no context → the pre-QD1 path, byte-identical (no
         # threadpool hop, no model). With `context` the condense call is a deliberate, opt-in extra cost
         # (ADR-028). The resolver screens the raw follow-up first, so an injection never reaches the rewriter.
+        resolved, rewritten = req.question, False
+        paid = False  # a question takes its share of the day once, before its first model call
         if req.history or req.context:
+            paid = may_ask_model(asker)
+            if not paid:
+                return _notice(req, "budget", "budget_exhausted")
             resolved, rewritten = await run_in_threadpool(
                 resolve_fn, req.question, req.history, req.mode, req.context)
-        else:
-            resolved, rewritten = req.question, False
 
         def _fin(resp: AskResponse) -> AskResponse:
             # rewritten/resolved_question are request-scoped — stamped onto every response (cache hit or
@@ -273,28 +325,33 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         # doesn't dedupe them; both compute and both write the same page-less entry. Rare and harmless.
         # (A second known gap, QD1: two identical concurrent follow-ups resolve once each — resolution is
         # before single-flight. Also rare and harmless.)
-        key_page = _key(resolved, req.mode, req.page, req.context)
+        key_page = key(resolved, mode=req.mode, page=req.page, context=req.context)
 
         async def compute() -> AskResponse:
-            # Re-check both keys inside the single-flight lock (another request may have filled either).
-            again = _lookup(resolved, req.mode, req.page, req.context)
-            if again is not None:
-                return _fin(AskResponse(**again, cached=True))
-            if cache.budget_count() >= daily_budget:
-                return _fin(AskResponse(answer=voice.line("budget_exhausted", kb, lang=req.lang or "en"),
-                                        verdict="budget", language=req.lang or "en"))
+            if not paid and not may_ask_model(asker):
+                return _notice(req, "budget", "budget_exhausted")
             result = await run_in_threadpool(app.state.ask_fn, resolved, req.mode, req.page)
-            cache.budget_increment()
             payload = _result_to_payload(result, kb=kb, base_url=base_url)
             if payload["verdict"] in ("decline", "no_coverage"):
                 # Log the RESOLVED question so the owner sees a real gap ("why not X?"), not a bare "why?".
                 queue.log(resolved, payload["verdict"], payload["lane"],
                           contact_email=req.contact_email, rewritten=rewritten)
             cache.set(store_key(payload["lane"], key_page,
-                                _key(resolved, req.mode, None, req.context)), payload)
-            return _fin(AskResponse(**payload, cached=False))
+                                key(resolved, mode=req.mode, context=req.context)), payload)
+            return AskResponse(**payload)
 
-        return await singleflight.run(key_page, compute)
+        resp, joined = await singleflight.run(key_page, compute)
+        # A copy: the result is shared, `cached` and the rewrite are about this request alone.
+        return _fin(resp.model_copy(update={"cached": joined and resp.verdict != "budget"}))
+
+    @app.post("/api/ask", response_model=AskResponse)
+    async def ask(req: AskRequest, request: Request) -> AskResponse | JSONResponse:
+        # Returns AskResponse normally; a raw JSONResponse where the verdict has its own HTTP status
+        # (serialization is driven by response_model=AskResponse either way — the union just keeps the
+        # type-checker honest).
+        resp = await answer(req, caller(request))
+        status = _STATUS_FOR_VERDICT.get(resp.verdict)
+        return JSONResponse(status_code=status, content=resp.model_dump()) if status else resp
 
     @app.post("/api/feedback")
     def feedback(req: FeedbackRequest, request: Request) -> JSONResponse:
@@ -303,19 +360,26 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         `/api/ask`, so only real cached answers are ratable and the server — not the client — owns the
         key. Always `{ok: true}` (2xx) except 429; an unknown question or a non-`answer` verdict is a
         silent no-op (no cache oracle beyond what `cached:true` already tells the caller)."""
-        xff = request.headers.get("x-forwarded-for", "").split(",")[0].strip() if trust_proxy else ""
-        ip = xff or (request.client.host if request.client else "unknown")
-        if not feedback_limiter.allow(ip):
+        if not feedback_limiter.allow(caller(request)):
             return JSONResponse(status_code=429, content={"ok": False})
-        hit = _lookup(req.question, req.mode, req.page, req.context)
+        with interface(req.lang):
+            hit = _lookup(req.question, req.mode, req.page, req.context)
+            page_key = key(req.question, mode=req.mode, page=req.page, context=req.context)
+            pageless_key = key(req.question, mode=req.mode, context=req.context)
         if hit is not None and hit.get("verdict") == "answer":
-            answer_key = store_key(hit.get("lane"), _key(req.question, req.mode, req.page, req.context),
-                                   _key(req.question, req.mode, None, req.context))
+            answer_key = store_key(hit.get("lane"), page_key, pageless_key)
             if req.signal == "down":
                 queue.log_unhelpful(req.question, hit.get("lane"), answer_key, rewritten=req.rewritten)
             else:
                 queue.praise_increment(answer_key)
         return JSONResponse(content={"ok": True})
+
+    @app.exception_handler(RequestValidationError)
+    async def _malformed(_request: Request, exc: RequestValidationError) -> JSONResponse:
+        """Which field and why. The default adds what came in, whatever its size, and fails on half a
+        character or a NaN, which cannot be sent back."""
+        return JSONResponse(status_code=422, content={
+            "detail": [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]})
 
     @app.middleware("http")
     async def _security_headers(request: Request, call_next):
@@ -324,19 +388,11 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         resp.headers.setdefault("Referrer-Policy", "no-referrer")
         return resp
 
-    frame_ancestors = " ".join(origins) if origins else "'self'"
-    _csp = (
-        "default-src 'self'; "
-        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-        "style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; "
-        "frame-src 'self'; "  # the studio previews the widget in a same-origin srcdoc iframe
-        f"frame-ancestors {frame_ancestors}"
-    )
-
     # Assemble the served widget bundle (qee-core + <qee-terminal> + the face block from the resolved
     # faces.json) ONCE at startup — same builder as `thinqee face build-widget`, no second SVG path.
-    # A face/bundle problem never breaks the API: /widget.js just goes unavailable.
+    # A face/bundle problem never breaks the API: /widget.js just goes unavailable, and the log says why.
     try:
+        from thinqee.face.schema import load_faces, resolve_faces_path
         from thinqee.face.svg import render_svg
         from thinqee.face.widget import (
             FACE_DESIGNER_JS,
@@ -346,17 +402,20 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
             rendered_bundle,
         )
 
-        _bundle = rendered_bundle()
-        _favicon = render_svg(None, "idle")
-        _etag = bundle_etag()  # hash over resolved faces.json + the bundle (face change AND deploy bust)
+        faces = load_faces(kb_path=settings.kb_path)
+        _faces_json = resolve_faces_path(kb_path=settings.kb_path).read_text(encoding="utf-8")
+        _bundle = rendered_bundle(faces)
+        _favicon = render_svg(faces, "idle")
+        _etag = bundle_etag(_bundle)
         # The Q5 owner studio: one assembler (bake_studio) fills the shared navbar (ADR-022) + the
         # resolved face + version marker, so /studio always matches the served bundle and wears the
         # same header as the console, even for a fork's own face.
-        _studio = bake_studio(STUDIO_HTML.read_text(encoding="utf-8"))
+        _studio = bake_studio(STUDIO_HTML.read_text(encoding="utf-8"), faces)
         _designer_js = FACE_DESIGNER_JS.read_text(encoding="utf-8")
-    except Exception:  # noqa: BLE001 — the widget is optional decoration; the API must still start
+    except Exception as exc:  # noqa: BLE001 — the widget is optional decoration; the API must still start
+        _log.error("There is no widget: /widget.js and the studio are switched off. %s", exc)
         _bundle, _favicon, _etag = None, None, '"none"'
-        _studio = _designer_js = None
+        _studio = _designer_js = _faces_json = None
 
     # The per-page curated chips + `announce` flag the chat skin fetches (Q4.4 / Q4.5 mechanism).
     # These are persona content, so they come from the KB's `chips.yaml` under `site:`. A deployment
@@ -377,21 +436,20 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
     # The door (Q23, ADR-022): the instance is the admin interface, so `/` is where the owner signs
     # in. Three cases, none of which ever carries KB content or the token: no token configured → the
     # setup page; token but not signed in → the login page; signed in → straight to the console.
-    from thinqee.api.owner import authenticated, owner_token
-    from thinqee.api.pages import CONSOLE_PAGE_HTML, login_page, setup_page
+    from thinqee.api.owner import authenticated, check_owner_token, owner_token
+    from thinqee.api.pages import CONSOLE_PAGE_HTML, login_page, page_headers, setup_page
 
+    check_owner_token()
     _login_page = login_page(settings.persona_name)
     _setup_page = setup_page(settings.persona_name)
 
     @app.get("/", response_class=HTMLResponse)
     def door(request: Request):
         if not owner_token():
-            return HTMLResponse(_setup_page, headers={"Content-Security-Policy": _csp,
-                                                      "Cache-Control": "no-store"})
+            return HTMLResponse(_setup_page, headers=page_headers(_setup_page))
         if authenticated(request):
             return RedirectResponse("/console", status_code=303)
-        return HTMLResponse(_login_page, headers={"Content-Security-Policy": _csp,
-                                                  "Cache-Control": "no-store"})
+        return HTMLResponse(_login_page, headers=page_headers(_login_page))
 
     # The owner console. Only registered when a token is configured, so it 404s on a deployment that
     # never opted in ("off = invisible"). Gated server-side: without the login cookie the browser is
@@ -401,8 +459,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         def console(request: Request):
             if not authenticated(request):
                 return RedirectResponse("/", status_code=303)
-            return HTMLResponse(CONSOLE_PAGE_HTML,
-                                headers={"Content-Security-Policy": _csp, "Cache-Control": "no-store"})
+            return HTMLResponse(CONSOLE_PAGE_HTML, headers=page_headers(CONSOLE_PAGE_HTML))
 
     @app.get("/site-chips.json")
     def site_chips() -> Response:
@@ -419,7 +476,7 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
             if owner_token() and not authenticated(request):
                 return RedirectResponse("/", status_code=303)
             # Same page as the offline `thinqee face preview` studio — real endpoints answer here.
-            return HTMLResponse(_studio, headers={"Content-Security-Policy": _csp})
+            return HTMLResponse(_studio, headers=page_headers(_studio, previews=True))
 
         @app.get("/qee-face-designer.js")
         def face_designer_js() -> Response:
@@ -429,19 +486,15 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         @app.get("/faces.json")
         def faces_json() -> Response:
             # The resolved character spec the studio's Face tab tunes (fork faces.json wins via resolution).
-            from thinqee.face.schema import resolve_faces_path
-
-            return Response(resolve_faces_path(kb_path=settings.kb_path).read_text(encoding="utf-8"),
-                            media_type="application/json", headers={"Cache-Control": "no-cache"})
+            return Response(_faces_json, media_type="application/json", headers={"Cache-Control": "no-cache"})
 
     if _bundle is not None:
         @app.get("/widget.js")
         def widget_js(request: Request) -> Response:
             if request.headers.get("if-none-match") == _etag:
                 return Response(status_code=304)
-            return Response(_bundle, media_type="text/javascript", headers={
-                "Content-Security-Policy": _csp, "ETag": _etag, "Cache-Control": "no-cache",
-            })
+            return Response(_bundle, media_type="text/javascript",
+                            headers={"ETag": _etag, "Cache-Control": "no-cache"})
 
         @app.get("/favicon.svg")
         def favicon() -> Response:
@@ -456,7 +509,8 @@ def create_app(settings: Settings | None = None, *, kb=None, ask_fn=None, resolv
         app.include_router(owner_router)
 
     if mcp_http is not None:
-        app.mount("/mcp", mcp_http)  # remote MCP transport (streamable HTTP)
+        # Its one route already is `/mcp`. Mounting the app there as well would serve `/mcp/mcp`.
+        app.router.routes.extend(mcp_http.routes)
 
     return app
 

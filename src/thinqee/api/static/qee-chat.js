@@ -1,107 +1,104 @@
 /* qee-chat.js — the corner-chat skin as a Shadow-DOM custom element. Like the terminal skin it consumes
-   the shared core ONLY through the QeeCore interface (protocol + mountFace + STATE_FOR_VERDICT); the core
-   is never touched (the Q4.4 seam). All DOM is scoped to this.shadowRoot. The face block is injected
-   between the markers below by `thinqee face build-widget` and reused twice (launcher + panel header). */
+   the shared core ONLY through the QeeCore interface (protocol, mountFace, localize, fill, esc, prose,
+   marked); the core is never touched (the Q4.4 seam). All DOM is scoped to this.shadowRoot. The face block
+   is injected between the markers below by `thinqee face build-widget` and reused twice (launcher + panel
+   header). */
 (function () {
-  const { protocol, mountFace } = QeeCore;
-  // Mermaid theme follows the widget's own --qee-bg: a light background gets the light theme (readable
-  // in the warm skin), a dark one keeps "dark". Luminance threshold on the resolved token — no request.
-  const mermaidTheme = (node) => {
-    try {
-      const c = getComputedStyle(node).backgroundColor.match(/\d+/g);
-      if (c) { const [r, g, b] = c.map(Number); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.5 ? "default" : "dark"; }
-    } catch (e) { /* fall through to dark */ }
-    return "dark";
-  };
+  const { protocol, mountFace, localize, fill, esc, prose, marked } = QeeCore;
   const PANEL_OFF = "translateY(12px) scale(.96)";   // the open/close morph's away-state (rise + slight scale)
 
   const CSS = `
 :host {
-  /* --- the Token API (Q4.0): set any of these on the host/an ancestor to theme Qee + the chrome --- */
-  --qee-accent: #e8873c; --qee-fg: #d7e0ea; --qee-dim: #7d8b9c;
-  --qee-bg: #0b0f14; --qee-surface: #121821; --qee-border: #223042;
-  --qee-pupil: #0b0f14;
-  --qee-radius: 10px;
-  --qee-divider: 1px dashed var(--qee-border);           /* dashed hairline, inset from the sides */
-  --qee-panel-shadow: 0 12px 40px rgba(0,0,0,.4);        /* soft shadow so the note lifts off the page */
-  --qee-panel-w: 384px; --qee-panel-h: 600px;            /* the host sizes the open panel (desktop); the
-                                                            height is always capped to the viewport (dvh) below */
-  --qee-space-1: 8px; --qee-space-2: 12px; --qee-space-3: 18px;   /* compact rhythm — less whitespace */
+  /* The token API. The widget reads --qee-* and never sets it here: what :host declares wins over what it
+     inherits, and a site that themes itself on :root would not reach the widget. So everything below reads
+     --_*, which is the site's token or the default. The two font stacks are the exception: a site's
+     --qee-font can point to one of them. */
   --qee-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --qee-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --qee-font: var(--qee-font-mono);
-  --qee-msg-bg: var(--qee-surface); --qee-msg-fg: var(--qee-fg);
-  /* corner placement + note-launcher look — overridable per embedding */
-  --qee-launcher-inset-x: 20px; --qee-launcher-inset-y: 20px;
-  --qee-launcher-tilt: -3deg; --qee-launcher-surface: var(--qee-surface);
-  --qee-launcher-radius: 4px;                 /* crisp paper by default; set to var(--qee-radius) to round it */
-  --qee-launcher-shadow: 0 6px 20px rgba(0,0,0,.28);
-  --qee-badge-offset: 4px;                    /* stepless distance of the announce dot from its corner */
-  --qee-launcher-size: 68px;                  /* the launcher button (same for circle + note) */
-  --qee-face-size: 52px;                      /* the panel-header face — bump it on the host to enlarge Qee */
-  --qee-launcher-face-size: 52px;             /* Qee's face size inside the launcher — SAME in circle + note */
-  font-family: var(--qee-font); color: var(--qee-fg);
+  --_accent: var(--qee-accent, var(--_face-accent)); --_pupil: var(--qee-pupil, var(--_face-pupil));
+  --_fg: var(--qee-fg, #d7e0ea); --_dim: var(--qee-dim, #7d8b9c);
+  --_bg: var(--qee-bg, #0b0f14); --_surface: var(--qee-surface, #121821); --_border: var(--qee-border, #223042);
+  --_msg-bg: var(--qee-msg-bg, var(--_surface)); --_msg-fg: var(--qee-msg-fg, var(--_fg));
+  --_font: var(--qee-font, var(--qee-font-mono));
+  --_radius: var(--qee-radius, 10px);
+  --_space-1: var(--qee-space-1, 8px); --_space-2: var(--qee-space-2, 12px); --_space-3: var(--qee-space-3, 18px);
+  --_divider: var(--qee-divider, 1px dashed var(--_border));                 /* a hairline, inset from the sides */
+  --_panel-shadow: var(--qee-panel-shadow, 0 12px 40px rgba(0,0,0,.4));      /* lifts the panel off the page */
+  --_panel-w: var(--qee-panel-w, 384px); --_panel-h: var(--qee-panel-h, 600px);  /* capped to the viewport below */
+  --_face-size: var(--qee-face-size, 52px);                                  /* the face in the panel header */
+  /* corner placement and the look of the launcher */
+  --_launcher-inset-x: var(--qee-launcher-inset-x, 20px); --_launcher-inset-y: var(--qee-launcher-inset-y, 20px);
+  --_launcher-size: var(--qee-launcher-size, 68px);                          /* the same for circle and note */
+  --_launcher-face-size: var(--qee-launcher-face-size, 52px);                /* the same for circle and note */
+  --_launcher-surface: var(--qee-launcher-surface, var(--_surface));
+  --_launcher-shadow: var(--qee-launcher-shadow, 0 6px 20px rgba(0,0,0,.28));
+  --_launcher-tilt: var(--qee-launcher-tilt, -3deg);
+  --_launcher-radius: var(--qee-launcher-radius, 4px);                       /* crisp paper */
+  --_badge-offset: var(--qee-badge-offset, 4px);                             /* of the dot from its corner */
+  font-family: var(--_font); color: var(--_fg);
 }
+/* The face has no defaults of its own here: it wears what the widget around it wears. */
+.qee-face { --qee-accent: var(--_accent); --qee-pupil: var(--_pupil); --qee-bg: var(--_bg); }
 * { box-sizing: border-box; }
 .qee-sr { position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* --- launcher (closed state): Qee's face as a round button, ~56px --- */
 .launcher { position: fixed; z-index: 2147483000;
-  right: calc(var(--qee-launcher-inset-x) + env(safe-area-inset-right, 0px));
-  bottom: calc(var(--qee-launcher-inset-y) + env(safe-area-inset-bottom, 0px));
-  width: var(--qee-launcher-size, 68px); height: var(--qee-launcher-size, 68px);
+  right: calc(var(--_launcher-inset-x) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--_launcher-inset-y) + env(safe-area-inset-bottom, 0px));
+  width: var(--_launcher-size); height: var(--_launcher-size);
   min-width: 48px; min-height: 48px; padding: 5px;
-  border-radius: 999px; border: 1px solid var(--qee-border); background: var(--qee-surface);
-  cursor: pointer; box-shadow: var(--qee-launcher-shadow); display: grid; place-items: center;
+  border-radius: 999px; border: 1px solid var(--_border); background: var(--_surface);
+  cursor: pointer; box-shadow: var(--_launcher-shadow); display: grid; place-items: center;
   touch-action: none; transition: opacity .18s ease; }   /* crossfade with the panel morph */
-.launcher:hover { border-color: var(--qee-accent); }
+.launcher:hover { border-color: var(--_accent); }
 /* ONE face-size for both launcher shapes (a fixed length, capped so it never overflows a shrunk button) */
-.launcher .qee-face { width: min(var(--qee-launcher-face-size, 52px), 86%); height: auto; }
+.launcher .qee-face { width: min(var(--_launcher-face-size), 86%); height: auto; }
 /* Addendum B / Q5.1: the post-it "note" launcher — a crisp tilted rectangle; the face IS the content and
    fills most of it (~82%), so Qee reads clearly at launcher size. */
-.launcher.note { width: var(--qee-launcher-size, 68px); height: var(--qee-launcher-size, 68px); padding: 6px;
-  border-radius: var(--qee-launcher-radius); background: var(--qee-launcher-surface);
-  transform: rotate(var(--qee-launcher-tilt));
-  box-shadow: var(--qee-launcher-shadow, 3px 6px 14px rgba(0,0,0,.22)); }
+.launcher.note { width: var(--_launcher-size); height: var(--_launcher-size); padding: 6px;
+  border-radius: var(--_launcher-radius); background: var(--_launcher-surface);
+  transform: rotate(var(--_launcher-tilt));
+  box-shadow: var(--_launcher-shadow); }
 /* Addendum D1 / Q5: the dog-ear — a folded corner on any of the four corners of the note launcher
    (the "back" of the paper + its little inset shadow), corner-appropriate clip-path per class. */
 .launcher.fold-top-left::after, .launcher.fold-top-right::after,
 .launcher.fold-bottom-left::after, .launcher.fold-bottom-right::after { content: ""; position: absolute;
-  width: 15px; height: 15px; background: var(--qee-bg); box-shadow: -1px -1px 2px rgba(0,0,0,.18) inset; }
+  width: 15px; height: 15px; background: var(--_bg); box-shadow: -1px -1px 2px rgba(0,0,0,.18) inset; }
 .launcher.fold-top-left::after { top: 0; left: 0; clip-path: polygon(0 0, 100% 0, 0 100%);
-  border-top-left-radius: var(--qee-launcher-radius); }
+  border-top-left-radius: var(--_launcher-radius); }
 .launcher.fold-top-right::after { top: 0; right: 0; clip-path: polygon(0 0, 100% 0, 100% 100%);
-  border-top-right-radius: var(--qee-launcher-radius); }
+  border-top-right-radius: var(--_launcher-radius); }
 .launcher.fold-bottom-left::after { bottom: 0; left: 0; clip-path: polygon(0 0, 0 100%, 100% 100%);
-  border-bottom-left-radius: var(--qee-launcher-radius); }
+  border-bottom-left-radius: var(--_launcher-radius); }
 .launcher.fold-bottom-right::after { bottom: 0; right: 0; clip-path: polygon(100% 0, 0 100%, 100% 100%);
-  border-bottom-right-radius: var(--qee-launcher-radius); }
+  border-bottom-right-radius: var(--_launcher-radius); }
 /* Addendum D2: while dragging, the launcher lifts off the page (transform set inline, transform-only). */
 .launcher.dragging { box-shadow: 0 14px 34px rgba(0,0,0,.4); cursor: grabbing; }
 /* left-side placement (Addendum C1) — mirror the corner insets */
 .launcher.side-left, .panel.side-left { right: auto;
-  left: calc(var(--qee-launcher-inset-x) + env(safe-area-inset-left, 0px)); }
+  left: calc(var(--_launcher-inset-x) + env(safe-area-inset-left, 0px)); }
 /* the announce dot — placed in one of four corners (badge-corner) at a stepless offset (token) */
 .badge { position: absolute; width: 12px; height: 12px; border-radius: 999px;
-  background: var(--qee-accent); border: 2px solid var(--qee-surface); }
-.badge.bc-top-left { top: var(--qee-badge-offset); left: var(--qee-badge-offset); }
-.badge.bc-top-right { top: var(--qee-badge-offset); right: var(--qee-badge-offset); }
-.badge.bc-bottom-left { bottom: var(--qee-badge-offset); left: var(--qee-badge-offset); }
-.badge.bc-bottom-right { bottom: var(--qee-badge-offset); right: var(--qee-badge-offset); }
+  background: var(--_accent); border: 2px solid var(--_surface); }
+.badge.bc-top-left { top: var(--_badge-offset); left: var(--_badge-offset); }
+.badge.bc-top-right { top: var(--_badge-offset); right: var(--_badge-offset); }
+.badge.bc-bottom-left { bottom: var(--_badge-offset); left: var(--_badge-offset); }
+.badge.bc-bottom-right { bottom: var(--_badge-offset); right: var(--_badge-offset); }
 .badge[hidden] { display: none; }
 
 /* --- panel (open state): bottom-right card; mobile = full-width bottom-sheet --- */
 .panel { position: fixed; z-index: 2147483000; display: flex; flex-direction: column;
-  right: calc(var(--qee-launcher-inset-x) + env(safe-area-inset-right, 0px));
-  bottom: calc(var(--qee-launcher-inset-y) + env(safe-area-inset-bottom, 0px));
-  width: min(var(--qee-panel-w, 384px), calc(100vw - 32px));
+  right: calc(var(--_launcher-inset-x) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--_launcher-inset-y) + env(safe-area-inset-bottom, 0px));
+  width: min(var(--_panel-w), calc(100vw - 32px));
   /* height is always capped to the visible viewport so a fixed px (host or studio slider) never overflows a
      short screen; dvh follows mobile browser-UI/keyboard changes, with a vh fallback (Q5.5, researched). */
-  max-height: min(var(--qee-panel-h, 600px), calc(100vh - 40px));
-  max-height: min(var(--qee-panel-h, 600px), calc(100dvh - 40px));
-  background: var(--qee-bg); border: 1px solid var(--qee-border);
-  border-radius: var(--qee-radius); box-shadow: var(--qee-panel-shadow); overflow: hidden;
+  max-height: min(var(--_panel-h), calc(100vh - 40px));
+  max-height: min(var(--_panel-h), calc(100dvh - 40px));
+  background: var(--_bg); border: 1px solid var(--_border);
+  border-radius: var(--_radius); box-shadow: var(--_panel-shadow); overflow: hidden;
   /* No-flicker: the panel rests on its OWN compositing layer (translateZ) so a child's hover repaint
      never re-rasters the rounded clip + shadow. The morph transition is applied ONLY while `.animating`
      (open/close) — no permanent transition to churn. The morph FLIP transform is set inline (see JS),
@@ -110,95 +107,106 @@
 .panel.side-left { transform-origin: bottom left; }
 .panel.animating { transition: transform .22s cubic-bezier(.2,.8,.2,1), opacity .16s ease; }
 .panel[hidden] { display: none; }
-.phead { position: relative; display: flex; align-items: center; gap: var(--qee-space-2);
-  padding: var(--qee-space-2) 16px; }
+.phead { position: relative; display: flex; align-items: center; gap: var(--_space-2);
+  padding: var(--_space-2) 16px; }
 /* dashed hairline with side margin (the "note" divider, not a full-width form rule) */
 .phead::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 0;
-  border-bottom: var(--qee-divider); }
-.phead .qee-face { width: var(--qee-face-size); height: auto; max-height: 46px; flex: 0 0 auto; }
+  border-bottom: var(--_divider); }
+.phead .qee-face { width: var(--_face-size); height: auto; max-height: 46px; flex: 0 0 auto; }
 .htext { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
 .wordmark { font-size: 14px; font-weight: 600; letter-spacing: .3px; }
-.subline { color: var(--qee-dim); font-size: 11px; line-height: 1.3; }
-.close { margin-left: auto; background: none; border: 0; color: var(--qee-dim); cursor: pointer;
-  font-size: 20px; line-height: 1; width: 32px; height: 32px; border-radius: var(--qee-radius); flex: 0 0 auto; }
-.close:hover { color: var(--qee-fg); background: var(--qee-surface); }
+.subline { color: var(--_dim); font-size: 11px; line-height: 1.3; }
+.close { margin-left: auto; background: none; border: 0; color: var(--_dim); cursor: pointer;
+  font-size: 20px; line-height: 1; width: 32px; height: 32px; border-radius: var(--_radius); flex: 0 0 auto; }
+.close:hover { color: var(--_fg); background: var(--_surface); }
 /* the suggested-question chips live at the TOP of the scrollable message flow, so they scroll away as
    the conversation grows (Q5.4) — no fixed block squishing the reading area */
-.chips { display: flex; flex-wrap: wrap; gap: var(--qee-space-1); margin-bottom: var(--qee-space-1); }
+.chips { display: flex; flex-wrap: wrap; gap: var(--_space-1); margin-bottom: var(--_space-1); }
 .chips:empty { display: none; }
 .chip, .send { font: inherit; cursor: pointer; }
-.chip { background: transparent; color: var(--qee-fg); border: 1px solid var(--qee-border);
-  border-radius: var(--qee-radius); padding: 7px 12px; font-size: 14px; line-height: 1.3; min-height: 36px; }
-.chip:hover { border-color: var(--qee-accent); }
+.chip { background: transparent; color: var(--_fg); border: 1px solid var(--_border);
+  border-radius: var(--_radius); padding: 7px 12px; font-size: 14px; line-height: 1.3; min-height: 36px; }
+.chip:hover { border-color: var(--_accent); }
 .msgs { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
-  padding: var(--qee-space-2) 16px; display: flex; flex-direction: column; gap: var(--qee-space-2);
-  scrollbar-width: thin; scrollbar-color: var(--qee-border) transparent; }
+  padding: var(--_space-2) 16px; display: flex; flex-direction: column; gap: var(--_space-2);
+  scrollbar-width: thin; scrollbar-color: var(--_border) transparent; }
 /* a native-feeling, theme-coloured scrollbar (not the white OS bar) — works in dark + warm */
 .msgs::-webkit-scrollbar { width: 10px; }
-.msgs::-webkit-scrollbar-thumb { background: var(--qee-border); border-radius: 999px;
+.msgs::-webkit-scrollbar-thumb { background: var(--_border); border-radius: 999px;
   border: 3px solid transparent; background-clip: padding-box; }
-.msgs::-webkit-scrollbar-thumb:hover { background: var(--qee-dim); }
+.msgs::-webkit-scrollbar-thumb:hover { background: var(--_dim); }
 .msgs::-webkit-scrollbar-track { background: transparent; }
-.q { align-self: flex-end; background: var(--qee-surface); color: var(--qee-fg);
-  border-radius: var(--qee-radius); padding: 8px 12px; font-size: 14px; max-width: 85%; }
-.card { background: var(--qee-msg-bg); color: var(--qee-msg-fg); border: 1px solid var(--qee-border);
-  border-radius: var(--qee-radius); padding: var(--qee-space-2) 14px; max-width: 95%; }
+.q, .card { overflow-wrap: anywhere; }  /* a long address or compound would be cut off at the edge */
+.q { align-self: flex-end; background: var(--_surface); color: var(--_fg);
+  border-radius: var(--_radius); padding: 8px 12px; font-size: 14px; max-width: 85%; }
+.card { background: var(--_msg-bg); color: var(--_msg-fg); border: 1px solid var(--_border);
+  border-radius: var(--_radius); padding: var(--_space-2) 14px; max-width: 95%; }
 .badge-v { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; padding: 2px 8px;
-  border-radius: var(--qee-radius); border: 1px solid var(--qee-border); color: var(--qee-dim); }
+  border-radius: var(--_radius); border: 1px solid var(--_border); color: var(--_dim); }
 /* the cache tag (Q24): a cached answer says so — same instant answer, now with a reason + a wink */
-.cache { font-size: 11px; color: var(--qee-dim); margin-left: 8px; }
-.understood { margin: 8px 0 0; color: var(--qee-dim); font-size: 12px; font-style: italic; }
+.cache { font-size: 11px; color: var(--_dim); margin-left: 8px; }
+.understood { margin: 8px 0 0; color: var(--_dim); font-size: 12px; font-style: italic; }
 .answer { margin: 8px 0 0; white-space: pre-wrap; line-height: 1.5; font-size: 14px; }
-.meta { margin-top: 10px; color: var(--qee-dim); font-size: 12px;
-  border-top: var(--qee-divider); padding-top: 8px; }
-.meta a, .src { color: var(--qee-accent); }
+.meta { margin-top: 10px; color: var(--_dim); font-size: 12px;
+  border-top: var(--_divider); padding-top: 8px; }
+.meta:empty { display: none; }
+.meta a, .src { color: var(--_accent); }
 a.src { cursor: pointer; }
-.mailto { color: var(--qee-accent); text-decoration: none; }
+.mailto { color: var(--_accent); text-decoration: none; display: inline-block; padding: 5px 0; }
 /* feedback (Q16): a discreet stroke-glyph row — a letter to the owner, not a score */
-.fb { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
-.fb-b { display: inline-flex; padding: 3px; background: none; border: 0; cursor: pointer;
-  color: var(--qee-dim); border-radius: 4px; }
-.fb-b:hover:not(:disabled) { color: var(--qee-accent); }
-.fb-b:disabled { opacity: .4; cursor: default; }
+.fb { margin-top: 4px; display: flex; align-items: center; gap: 2px; }
+.fb-b { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  background: none; border: 0; cursor: pointer; color: var(--_dim); border-radius: 4px; }
+.fb-b:not([aria-disabled]):hover { color: var(--_accent); }
+.fb-b[aria-disabled] { opacity: .4; cursor: default; }
 /* a stroke chevron drawn with two borders (no SVG, no emoji): up = helpful, down = not helpful */
 .fb-i { display: inline-block; width: 7px; height: 7px; border-right: 2px solid currentColor;
   border-bottom: 2px solid currentColor; }
 .fb-i.up { transform: rotate(-135deg); margin-top: 3px; }
 .fb-i.down { transform: rotate(45deg); margin-bottom: 3px; }
-.fb-q { color: var(--qee-dim); font-size: 12px; margin-right: 2px; }
-.fb-msg { color: var(--qee-dim); font-size: 12px; }
-form { position: relative; display: flex; gap: var(--qee-space-1); padding: var(--qee-space-2) 16px;
-  padding-bottom: calc(var(--qee-space-2) + env(safe-area-inset-bottom, 0px)); }
+.fb-q { color: var(--_dim); font-size: 12px; margin-right: 6px; }
+.fb-msg { color: var(--_dim); font-size: 12px; margin-left: 6px; }
+form { position: relative; display: flex; gap: var(--_space-1); padding: var(--_space-2) 16px;
+  padding-bottom: calc(var(--_space-2) + env(safe-area-inset-bottom, 0px)); }
 form::before { content: ""; position: absolute; left: 16px; right: 16px; top: 0;
-  border-top: var(--qee-divider); }
+  border-top: var(--_divider); }
 form[hidden] { display: none; }
 /* the input text matches the message text (14px) for a consistent scale — not larger than the chat */
-input[type=text] { flex: 1; min-width: 0; background: var(--qee-surface); color: var(--qee-fg);
-  border: 1px solid var(--qee-border); border-radius: var(--qee-radius);
+input[type=text] { flex: 1; min-width: 0; background: var(--_surface); color: var(--_fg);
+  border: 1px solid var(--_border); border-radius: var(--_radius);
   padding: 9px 12px; font: inherit; font-size: 14px; min-height: 40px; }
+::placeholder { color: var(--_dim); opacity: 1; }
 /* compact square send: the accent belongs to Qee + source links, not this button's whole surface */
 .send { flex: 0 0 auto; width: 40px; height: 40px; display: grid; place-items: center;
-  background: var(--qee-surface); color: var(--qee-accent); border: 1px solid var(--qee-border);
-  border-radius: var(--qee-radius); font-size: 16px; line-height: 1; }
-.send:hover { border-color: var(--qee-accent); }
-.privacy { margin: 0; padding: 0 16px var(--qee-space-2); color: var(--qee-dim); font-size: 11px; }
+  background: var(--_surface); color: var(--_accent); border: 1px solid var(--_border);
+  border-radius: var(--_radius); font-size: 16px; line-height: 1; }
+.send:hover { border-color: var(--_accent); }
+.privacy { margin: 0; padding: 0 16px var(--_space-2); color: var(--_dim); font-size: 11px; }
 .privacy[hidden] { display: none; }
 /* EU AI Act Art. 50 first-contact disclosure — first thing in the thread, once per browsing
    session (sessionStorage "qee-ai-noticed", marked seen when the panel first opens). */
-.ai-note { margin: 0 0 var(--qee-space-2); color: var(--qee-dim); font-size: 11px; }
+.ai-note { margin: 0 0 var(--_space-2); color: var(--_dim); font-size: 11px; }
 .ai-note[hidden] { display: none; }
-:focus-visible { outline: 2px solid var(--qee-accent); outline-offset: 2px; }
-input[type=text]:focus-visible { outline: none; border-color: var(--qee-accent); }
+:focus-visible { outline: 2px solid var(--_accent); outline-offset: 2px; }
+input[type=text]:focus-visible { outline: 2px solid transparent; border-color: var(--_accent); }  /* drawn in forced colors */
 .thinking::after { content: "▍"; animation: qee-cursor 1s steps(2) infinite; }
 @keyframes qee-cursor { 50% { opacity: 0; } }
-pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; overflow-x: auto; }
+pre, code { background: var(--_bg); color: var(--_fg); font-family: var(--qee-font-mono); font-size: .93em; }
+code { padding: 1px 4px; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+pre { margin: 8px 0; padding: 10px; border-radius: 8px; white-space: pre-wrap; }
 @media (max-width: 480px) {
   /* full-width bottom-sheet; height bound to the visible viewport so the keyboard can't hide the input.
      A bottom-sheet is edge-to-edge regardless of side — the .panel.side-left selector here matches the
      left-placement rule's specificity so the sheet never inherits a left inset (was offsetting it right). */
   .panel, .panel.side-left { right: 0; left: 0; bottom: 0; width: 100vw; max-width: 100vw;
-    max-height: min(88dvh, var(--qee-vvh, 88dvh)); border-radius: var(--qee-radius) var(--qee-radius) 0 0;
+    max-height: min(88dvh, var(--qee-vvh, 88dvh)); border-radius: var(--_radius) var(--_radius) 0 0;
     transform-origin: bottom center; }
+}
+@media (pointer: coarse) {  /* room for a finger; into smaller text than 16px iOS zooms the page */
+  .chip, .send, input[type=text] { min-height: 44px; }
+  input[type=text] { font-size: 16px; }
+  .send, .close { width: 44px; height: 44px; }
+  .fb-b { width: 44px; height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .thinking::after { animation: none; }
@@ -214,22 +222,21 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
   const FACE = `<!-- qee:begin --><!-- qee:end -->`;
 
   const HTML = `<style>${CSS}</style>
-<button class="launcher" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="open chat">
+<button class="launcher" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="open chat" data-qee-label="open">
   ${FACE}<span class="badge" hidden></span>
 </button>
-<div class="panel" role="dialog" aria-modal="true" aria-label="chat" hidden>
+<div class="panel" role="dialog" aria-modal="true" aria-labelledby="qee-name" hidden>
   <div class="phead"><span class="hface">${FACE}</span>
-    <span class="htext"><span class="wordmark">…</span><span class="subline"></span></span>
-    <button class="close" type="button" aria-label="close chat">&times;</button></div>
-  <span class="qee-sr" data-qee-live aria-live="polite"></span>
+    <span class="htext"><span class="wordmark" id="qee-name">…</span><span class="subline"></span></span>
+    <button class="close" type="button" aria-label="close chat" data-qee-label="close">&times;</button></div>
   <div class="msgs" role="log" aria-live="polite" aria-atomic="false">
     <p class="ai-note" hidden></p>
-    <div class="chips" role="group" aria-label="suggested questions"></div>
+    <div class="chips" role="group" aria-label="suggested questions" data-qee-label="suggested"></div>
   </div>
   <form autocomplete="off">
-    <label class="qee-sr" for="qee-cq">Your question</label>
+    <label class="qee-sr" for="qee-cq" data-qee-label="question">Your question</label>
     <input id="qee-cq" type="text" maxlength="500" placeholder="ask a question…" />
-    <button class="send" type="submit" aria-label="send"><span aria-hidden="true">↑</span></button>
+    <button class="send" type="submit" aria-label="send" data-qee-label="send"><span aria-hidden="true">↑</span></button>
   </form>
   <p class="privacy"></p>
 </div>`;
@@ -240,15 +247,12 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
   const T = {
     en: { thinking: "thinking", err: "Connection hiccup — try again.",
       ask: "ask the real human →", send: "send", srcs: "sources", ph: "ask a question…",
-      helpful: "helpful", unhelpful: "not helpful", noted: "Noted — this goes to the owner.",
+      helpful: "helpful", unhelpful: "not helpful", thanks: "Thanks!", noted: "Noted — this goes to the owner.",
       fb_prompt: "Was this helpful?",
       cached: "cache ✓", tagline: "answers only from verified notes",
       understood: "understood as",
       ai_notice: "You're talking to an AI — answers come only from signed notes." },
   };
-  const esc = (s) => String(s).replace(/[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
   // The shared 4-corner vocabulary for `corner-fold` + `badge-corner`, and each corner's horizontal
   // twin (same top/bottom edge, flipped left/right) — used by the conflict rule.
   const CORNERS = new Set(["top-left", "top-right", "bottom-left", "bottom-right"]);
@@ -256,11 +260,14 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
     "bottom-left": "bottom-right", "bottom-right": "bottom-left" };
 
   class QeeChat extends HTMLElement {
+    // Asked for each time: a single-page site changes its address without loading the widget again.
+    get _page() { return this.getAttribute("page") || location.pathname; }
+
     connectedCallback() {
       if (this._up) return;
       this._up = true;
       const root = this.attachShadow({ mode: "open" });
-      root.innerHTML = HTML;
+      fill(root, HTML);
       this._root = root;
       // language preference: an explicit `lang` attribute (host/studio) wins over the browser's
       // default, reduced to a 2-letter code. The actual language is chosen in _boot against the set
@@ -271,7 +278,6 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
       // QD1: the last few (question, answer) turns, held in the browser only and sent with the next
       // ask so a follow-up ("why?", "and on mobile?") resolves. Never persisted, never an identity.
       this._history = [];
-      this._page = this.getAttribute("page") || location.pathname;
       this._freetext = this.getAttribute("freetext") !== "false";
       this._srcMode = (this.getAttribute("sources-display") || "links").toLowerCase();  // links|paths|none
       this._tagline = this.getAttribute("tagline");                    // Q5.1: per-embed tagline override
@@ -296,8 +302,8 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
       this._badge.classList.add("bc-" + this._badgeCorner);            // Q5: placed corner + conflict-dodged
       this._applySide(this._left ? "left" : "right");
       // Two faces, one state fan: the launcher mirrors state while closed, the header while open.
-      const lf = mountFace(root.querySelector(".launcher"), {});
-      const hf = mountFace(root.querySelector(".hface"), { live: root.querySelector("[data-qee-live]") });
+      const lf = mountFace(root.querySelector(".launcher"));
+      const hf = mountFace(root.querySelector(".hface"));
       const each = (fn) => [lf, hf].forEach(fn);
       this.face = {
         state: (n) => each((f) => f.state(n)),
@@ -331,6 +337,7 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
       // fallback so a missing key never renders blank.
       this._lang = (cfg.strings && cfg.strings[this._langPref]) ? this._langPref : "en";
       this._t = Object.assign({}, T.en, (cfg.strings && cfg.strings[this._lang]) || {});
+      localize(root, this._t, this._lang);
       root.querySelector(".wordmark").textContent = cfg.persona_name;
       root.querySelector(".subline").textContent = this._tagline || this._t.tagline;
       // Art. 50 first-contact AI disclosure: rendered at the top of the thread so it is visible
@@ -344,9 +351,8 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
         this._aiNoticePending = true;
       }
       const priv = root.querySelector(".privacy");
-      const note = this._privacy != null ? this._privacy : (cfg.privacy_note || "");
-      if (note) priv.innerHTML = esc(note); else priv.hidden = true;
-      root.querySelector(".send").setAttribute("aria-label", this._t.send);
+      const note = this._privacy != null ? this._privacy : (this._t.privacy ?? cfg.privacy_note);
+      priv.textContent = note; priv.hidden = !note;
       root.querySelector("#qee-cq").placeholder = this._t.ph;
       if (!this._freetext) root.querySelector("form").hidden = true;  // chips-only mode
       this._globalChips = (cfg.chips && cfg.chips[this._lang]) || (cfg.chips && cfg.chips.en) || [];
@@ -355,11 +361,8 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
     }
 
     async _loadSiteChips() {
-      const url = this.getAttribute("site-chips") || "/site-chips.json";
-      let cfg = {};
-      try { cfg = await (await fetch(url)).json(); } catch { cfg = {}; }
-      const entry = cfg[this._page] || null;
-      this._pageChips = entry && Array.isArray(entry.chips) ? entry.chips.slice(0, 3) : null;
+      this._siteChips = await protocol.siteChips(this.getAttribute("site-chips"));
+      const entry = this._siteChips[this._page];
       if (entry && entry.announce) this._maybeAnnounce();
     }
 
@@ -374,9 +377,9 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
     }
 
     _renderChips() {
-      const box = this._root.querySelector(".chips");
+      const box = this._root.querySelector(".chips"), entry = (this._siteChips || {})[this._page];
       box.textContent = "";
-      (this._pageChips || this._globalChips).forEach((c) => {
+      (entry && Array.isArray(entry.chips) ? entry.chips.slice(0, 3) : this._globalChips || []).forEach((c) => {
         const b = document.createElement("button");
         b.className = "chip"; b.type = "button"; b.textContent = c;
         b.addEventListener("click", () => { if (this._panel.hidden) this._open(); this._submit(c); });
@@ -394,6 +397,7 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
     _open() {
       clearTimeout(this._closeT);
       const p = this._panel;
+      this._renderChips();  // the page may be another one by now
       p.hidden = false;
       this._launcher.style.opacity = "0";  // launcher crossfades out; the panel rises from its corner
       this._lockScroll();
@@ -584,18 +588,18 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
     }
 
     async _submit(question) {
-      const root = this._root, t = this._t, msgs = root.querySelector(".msgs");
+      const root = this._root, t = this._t, page = this._page, msgs = root.querySelector(".msgs");
       msgs.insertAdjacentHTML("beforeend", `<div class="q">${esc(question)}</div>`);
       const card = document.createElement("div");
       card.className = "card";
-      card.innerHTML = `<span class="answer thinking">${t.thinking}</span>`;
+      card.innerHTML = `<span class="answer thinking">${esc(t.thinking)}</span>`;
       msgs.appendChild(card);
       msgs.scrollTop = msgs.scrollHeight;
       this.face.state("thinking");
       let data;
       try {
         // Send the PRIOR turns (not yet this one) so a follow-up resolves server-side.
-        data = await protocol.ask({ question, page: this._page, lang: this._lang,
+        data = await protocol.ask({ question, page, lang: this._lang,
           history: this._history });
       } catch {
         card.innerHTML = this._cardBody({ answer: t.err, verdict: "error" });
@@ -604,29 +608,33 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
       }
       card.innerHTML = this._cardBody(data);
       this.face.reactToVerdict(data);
-      this._wireFeedback(card, data);
+      this._wireFeedback(card, data, page);
       // Remember this turn (capped at 3) for the next follow-up. Store the RESOLVED question so a
       // second-hop coreference has clean context; `resolved_question` == question when nothing changed.
-      if (data.verdict !== "error") {
-        this._history.push({ q: data.resolved_question || question, a: String(data.answer || "") });
+      // "Too many requests" was no turn, and a longer one than the server takes would end the talk.
+      if (["answer", "decline", "no_coverage"].includes(data.verdict)) {
+        this._history.push({ q: (data.resolved_question || question).slice(0, 500), a: data.answer.slice(0, 2000) });
         if (this._history.length > 3) this._history.shift();
       }
       msgs.scrollTop = msgs.scrollHeight;
-      this._mermaid(card);
     }
 
     // One feedback bit per answered card (Q16). Stroke glyphs only, no free-text; one vote then dead.
     // `d` is the ask response: for a rewritten follow-up the feedback carries the RESOLVED question (so
     // the server's cache key matches) and the `rewritten` bit (QD1).
-    _wireFeedback(scope, d) {
+    _wireFeedback(scope, d, page) {
       const row = scope.querySelector("[data-qee-fb]");
       if (!row) return;
+      let voted = false;
       const vote = (signal) => {
-        row.querySelectorAll(".fb-b").forEach((b) => { b.disabled = true; });
+        if (voted) return;
+        voted = true;
+        // Not `disabled`: whoever pressed it with the keyboard would lose their place on the page.
+        row.querySelectorAll(".fb-b").forEach((b) => b.setAttribute("aria-disabled", "true"));
         protocol.feedback({ question: d.resolved_question || d.question, signal,
-          page: this._page, rewritten: !!d.rewritten });
-        if (signal === "up") { this.face.happy(); }
-        else { this.face.acknowledge(); row.querySelector("[data-fb-msg]").textContent = this._t.noted; }
+          page, lang: this._lang, rewritten: !!d.rewritten });
+        row.querySelector("[data-fb-msg]").textContent = signal === "up" ? this._t.thanks : this._t.noted;
+        signal === "up" ? this.face.happy() : this.face.acknowledge();
       };
       row.querySelectorAll(".fb-b").forEach(
         (b) => b.addEventListener("click", () => vote(b.getAttribute("data-fb"))));
@@ -635,14 +643,14 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
     _cardBody(d) {
       // A cache hit is not hidden, it's explained: the same question gets the same instant answer,
       // and the tag (+ the wink the core plays) says why (Q24).
-      const badge = `<span class="badge-v">${esc(d.verdict)}</span>`
+      const badge = `<span class="badge-v">${esc(this._t[d.verdict] || d.verdict)}</span>`
         + (d.cached ? `<span class="cache">${esc(this._t.cached)}</span>` : "");
       // QD1 transparency: when a follow-up was rewritten, show what it was understood as — so a wrong
       // resolution is visible, not silent. Only on a rewrite; escaped like all visitor-derived text.
       const understood = d.rewritten && d.resolved_question
         ? `<div class="understood">${esc(this._t.understood)}: ${esc(d.resolved_question)}</div>` : "";
       const mailto = this._cfg && this._cfg.mailto
-        ? `<a class="mailto" href="mailto:${esc(this._cfg.mailto)}">${this._t.ask}</a>` : "";
+        ? `<a class="mailto" href="mailto:${esc(this._cfg.mailto)}">${esc(this._t.ask)}</a>` : "";
       // A feedback row only on a real answer (not decline/no_coverage/error). Stroke chevrons, wired
       // in _wireFeedback (no inline handlers). The micro-copy is set via textContent, never innerHTML.
       const fb = d.verdict === "answer" ? `<div class="fb" data-qee-fb>
@@ -650,7 +658,7 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
         <button type="button" class="fb-b" data-fb="up" aria-label="${esc(this._t.helpful)}"><i class="fb-i up"></i></button>
         <button type="button" class="fb-b" data-fb="down" aria-label="${esc(this._t.unhelpful)}"><i class="fb-i down"></i></button>
         <span class="fb-msg" data-fb-msg></span></div>` : "";
-      return `${badge}${understood}<div class="answer">${this._body(d.answer)}</div>
+      return `${badge}${understood}<div class="answer" lang="${esc(d.language || this._lang)}">${marked(d, prose(d.answer))}</div>
         <div class="meta">${this._sources(d)}${mailto}</div>${fb}`;
     }
 
@@ -667,28 +675,7 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 8px; over
           ? `<a class="src" data-qee-src href="${esc(s.href)}">${esc(s.title)}</a>`
           : `<span class="src">${esc(s.title)}</span>`).join(", ");
       }
-      return `${this._t.srcs}: ${inner}<br>`;
-    }
-
-    _body(text) {
-      const parts = String(text).split(/```mermaid\n?/);
-      if (parts.length === 1) return esc(text);
-      let html = esc(parts[0]);
-      for (let i = 1; i < parts.length; i++) {
-        const [code, ...rest] = parts[i].split("```");
-        html += `<pre class="mermaid">${esc(code)}</pre>` + esc(rest.join("```"));
-      }
-      return html;
-    }
-
-    async _mermaid(scope) {
-      const nodes = scope.querySelectorAll("pre.mermaid");
-      if (!nodes.length) return;
-      try {
-        const m = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
-        m.default.initialize({ startOnLoad: false, theme: mermaidTheme(nodes[0]) });
-        await m.default.run({ nodes });
-      } catch { /* leave the code block as text */ }
+      return `${esc(this._t.srcs)}: ${inner}<br>`;
     }
   }
 

@@ -23,7 +23,7 @@ class _Agent:
     def __init__(self, fail_times: int, status: int = 429) -> None:
         self.fail_times, self.status, self.calls = fail_times, status, 0
 
-    def run_sync(self, prompt: str):  # noqa: ARG002 — signature parity with Agent
+    async def run(self, prompt: str):  # noqa: ARG002 — signature parity with Agent
         self.calls += 1
         if self.calls <= self.fail_times:
             raise ModelHTTPError(status_code=self.status, model_name="m", body=None)

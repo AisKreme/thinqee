@@ -26,6 +26,9 @@ import os
 import secrets
 from typing import TYPE_CHECKING, Optional
 
+from thinqee.api.caller import caller, trusted_proxies
+from thinqee.config import ConfigError
+
 if TYPE_CHECKING:
     from thinqee.config import Settings
 
@@ -38,6 +41,22 @@ def owner_token() -> str:
     return os.environ.get("THINQEE_OWNER_TOKEN", "").strip()
 
 
+def check_owner_token() -> None:
+    """Refuse a token that locks out the owner or nobody. It travels in a header and in a cookie, which take
+    plain ASCII. And it is the only lock there is, so its length is what keeps everybody else out."""
+    token = owner_token()
+    if token and (len(token) < 32 or not token.isascii()):
+        raise ConfigError("THINQEE_OWNER_TOKEN needs at least 32 random characters, all of them plain ASCII. "
+                          "Make one with: openssl rand -hex 32")
+
+
+def _is_token(offered: str) -> bool:
+    """``compare_digest``, because a plain ``==`` leaks the token prefix through timing. It refuses text
+    beyond ASCII with an exception, and a real token has none (``create_app`` checks that). Nothing at all
+    is never a token."""
+    return bool(offered) and offered.isascii() and secrets.compare_digest(offered, owner_token())
+
+
 # The session cookie the browser console rides on (Q14). The login POST sets the env token itself as
 # this cookie — HttpOnly, so page JS never holds the token again (XSS can't exfiltrate it). Session
 # cookie: no Max-Age, dies with the browser (sessionStorage parity).
@@ -47,22 +66,18 @@ COOKIE_NAME = "qee-owner"
 def authenticated(request) -> bool:
     """Whether a request presents the owner token — as a ``Bearer`` header OR the session cookie.
 
-    Returns ``False`` when no token is configured (the caller decides what an un-gated surface does).
-    ``compare_digest`` throughout: a plain ``==`` leaks the token prefix through timing."""
-    token = owner_token()
-    if not token:
+    Returns ``False`` when no token is configured (the caller decides what an un-gated surface does)."""
+    if not owner_token():
         return False
     header = request.headers.get("authorization", "")
     offered = header[7:].strip() if header.lower().startswith("bearer ") else ""
-    if offered and secrets.compare_digest(offered, token):
-        return True
-    cookie = request.cookies.get(COOKIE_NAME, "")
-    return bool(cookie) and secrets.compare_digest(cookie, token)
+    return _is_token(offered) or _is_token(request.cookies.get(COOKIE_NAME, ""))
 
 
 def _cookie_is_secure(request) -> bool:
-    """Set ``Secure`` on the cookie behind TLS — direct https, or a trusted reverse proxy (Caddy)."""
-    return request.url.scheme == "https" or os.environ.get("THINQEE_TRUST_PROXY") == "1"
+    """Set ``Secure`` on the cookie behind TLS — direct https, or through a trusted reverse proxy (Caddy).
+    Whoever opens the port on the machine itself has no TLS, and Safari would drop the cookie."""
+    return request.url.scheme == "https" or (trusted_proxies() > 0 and "x-forwarded-for" in request.headers)
 
 
 # Request bodies for the write-adjacent endpoints. Defined at module scope (not inside the factory) so
@@ -117,19 +132,18 @@ def build_owner_router(settings: "Settings", kb, queue, *, gap_fn=None, draft_fn
 
     from thinqee.api.ratelimit import RateLimiter
 
-    # The interview needs a model; build each role's lazily (keyed by model_id, so roles that share
-    # the default share ONE built model), so a model-less deployment still serves the read views
+    # The interview needs a model; build each role's lazily (keyed by its settings, so roles that are
+    # asked the same way share ONE built model), so a model-less deployment still serves the read views
     # (status/queue) and only the model endpoints degrade — to a clean 503, not a 500.
     override_dir = settings.prompts_dir
     _model_box: dict = {}
 
     def _model(role_settings=None):
         rs = role_settings if role_settings is not None else settings
-        key = rs.model_id
-        if key not in _model_box:
+        if rs not in _model_box:
             from thinqee.backend import build_model
-            _model_box[key] = build_model(rs)
-        return _model_box[key]
+            _model_box[rs] = build_model(rs)
+        return _model_box[rs]
 
     def _default_gap(question: str):
         from thinqee.agents.interviewer import gap_questions
@@ -143,16 +157,15 @@ def build_owner_router(settings: "Settings", kb, queue, *, gap_fn=None, draft_fn
     gap = gap_fn or _default_gap
     draft = draft_fn or _default_draft
 
-    # A wrong token is cheap to retry, so throttle it: 5/min per IP turns a brute-force into a
-    # thousand-year wait, and it is the same bucket implementation the public endpoint already uses.
+    # Whoever keeps guessing hears no more than "too many". What makes guessing hopeless is the length of
+    # the token; the right one always gets in, so nobody can lock the owner out with wrong ones.
     guard = RateLimiter(rate_per_min=5, burst=5)
 
     def require_owner(request: Request, response: Response) -> None:
         response.headers["Cache-Control"] = "no-store"  # queue text must never sit in a proxy cache
-        ip = request.client.host if request.client else "unknown"
         # Bearer (curl/tests/MCP proxy) OR the browser's session cookie (Q14) — see `authenticated`.
         if not authenticated(request):
-            if not guard.allow(ip):
+            if not guard.allow(caller(request)):
                 raise HTTPException(status_code=429, detail="Too many attempts.")
             raise HTTPException(status_code=401, detail="Bad or missing owner token.")
 
@@ -163,9 +176,8 @@ def build_owner_router(settings: "Settings", kb, queue, *, gap_fn=None, draft_fn
     @auth_router.post("/login")
     def login(body: _LoginRequest, request: Request, response: Response) -> dict:
         response.headers["Cache-Control"] = "no-store"
-        ip = request.client.host if request.client else "unknown"
-        if not body.token or not secrets.compare_digest(body.token.strip(), token):
-            if not guard.allow(ip):
+        if not _is_token(body.token.strip()):
+            if not guard.allow(caller(request)):
                 raise HTTPException(status_code=429, detail="Too many attempts.")
             raise HTTPException(status_code=401, detail="Bad owner token.")
         # The env token IS the cookie value; HttpOnly keeps it out of JS. Session cookie (no max_age).
@@ -226,7 +238,9 @@ def build_owner_router(settings: "Settings", kb, queue, *, gap_fn=None, draft_fn
 
     def _model_unavailable(exc: Exception) -> "HTTPException":
         # Same actionable message the CLI gives — a missing key or the un-installed agents extra.
-        return HTTPException(status_code=503, detail=f"The model backend is unavailable: {exc}")
+        from thinqee.agents.trouble import explain
+
+        return HTTPException(status_code=503, detail=explain(exc) or f"The model backend is unavailable: {exc}")
 
     @router.post("/interview/questions")
     def interview_questions(body: _InterviewQuestion) -> dict:
@@ -246,6 +260,7 @@ def build_owner_router(settings: "Settings", kb, queue, *, gap_fn=None, draft_fn
         except Exception as exc:  # noqa: BLE001
             raise _model_unavailable(exc)
         from thinqee.agents.interviewer import note_dir_for, to_note
+        from thinqee.kb.models import draft_path
 
         # signed: false is hard-coded in to_note — the browser cannot sign. drafted_by records that the
         # server's model produced the draft (Q18); it survives the human's later sign-off. It names the
@@ -256,7 +271,7 @@ def build_owner_router(settings: "Settings", kb, queue, *, gap_fn=None, draft_fn
             return {"type": d.type, "topic": d.topic, "dir": None,
                     "hint": "add to logistics.yaml by hand", "content": content}
         return {"type": d.type, "topic": d.topic, "dir": sub,
-                "filename": f"{sub}/{d.topic}.md", "content": content}
+                "filename": draft_path(settings.kb_path, sub, d.topic), "content": content}
 
     @router.post("/queue/{item_id}/resolve")
     def queue_resolve(item_id: int, body: _ResolveRequest) -> dict:

@@ -1,103 +1,114 @@
 /* qee-terminal.js — the terminal skin as a Shadow-DOM custom element. It consumes the shared core ONLY
-   through the QeeCore interface (protocol + mountFace). All DOM is scoped to this.shadowRoot; nothing
-   leaks in or out. The face block is injected between the markers below by `thinqee face build-widget`. */
+   through the QeeCore interface (protocol, mountFace, localize, fill, esc, prose, marked). All DOM is scoped to
+   this.shadowRoot; nothing leaks in or out. The face block is injected between the markers below by
+   `thinqee face build-widget`. */
 (function () {
-  const { protocol, mountFace } = QeeCore;
-  // Mermaid theme follows the widget's own --qee-bg (light bg → light theme, dark → dark). No request.
-  const mermaidTheme = (node) => {
-    try {
-      const c = getComputedStyle(node).backgroundColor.match(/\d+/g);
-      if (c) { const [r, g, b] = c.map(Number); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.5 ? "default" : "dark"; }
-    } catch (e) { /* fall through to dark */ }
-    return "dark";
-  };
+  const { protocol, mountFace, localize, fill, esc, prose, marked } = QeeCore;
 
   const CSS = `
 :host {
-  /* --- the Token API (Q4.0): set any of these on the host/an ancestor to theme Qee + the chrome --- */
-  --qee-accent: #e8873c; --qee-fg: #d7e0ea; --qee-dim: #7d8b9c;
-  --qee-bg: #0b0f14; --qee-surface: #121821; --qee-border: #223042;
-  --qee-pupil: #0b0f14;
-  --qee-radius: 12px;                    /* the panel radius; command elements stay squarer (terminal look) */
-  --qee-space-1: 8px; --qee-space-2: 14px; --qee-space-3: 20px;
+  /* The token API. The widget reads --qee-* and never sets it here: what :host declares wins over what it
+     inherits, and a site that themes itself on :root would not reach the widget. So everything below reads
+     --_*, which is the site's token or the default. The two font stacks are the exception: a site's
+     --qee-font can point to one of them. */
   --qee-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --qee-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --qee-font: var(--qee-font-mono);
-  --qee-msg-bg: var(--qee-surface); --qee-msg-fg: var(--qee-fg);
-  --qee-face-size: 56px;                 /* the header face — bump it up on the host to enlarge Qee */
-  display: block; color: var(--qee-fg); font-family: var(--qee-font);
-  background: var(--qee-bg); border: 1px solid var(--qee-border);
-  border-radius: var(--qee-radius); overflow: hidden;
+  --_accent: var(--qee-accent, var(--_face-accent)); --_pupil: var(--qee-pupil, var(--_face-pupil));
+  --_fg: var(--qee-fg, #d7e0ea); --_dim: var(--qee-dim, #7d8b9c);
+  --_bg: var(--qee-bg, #0b0f14); --_surface: var(--qee-surface, #121821); --_border: var(--qee-border, #223042);
+  --_msg-bg: var(--qee-msg-bg, var(--_surface)); --_msg-fg: var(--qee-msg-fg, var(--_fg));
+  --_font: var(--qee-font, var(--qee-font-mono));
+  --_radius: var(--qee-radius, 12px);        /* of the panel; command elements stay squarer (terminal look) */
+  --_space-1: var(--qee-space-1, 8px); --_space-2: var(--qee-space-2, 14px); --_space-3: var(--qee-space-3, 20px);
+  --_face-size: var(--qee-face-size, 56px);  /* the face in the header */
+  display: block; color: var(--_fg); font-family: var(--_font);
+  background: var(--_bg); border: 1px solid var(--_border);
+  border-radius: var(--_radius); overflow: hidden;
 }
+/* The face has no defaults of its own here: it wears what the widget around it wears. */
+.qee-face { --qee-accent: var(--_accent); --qee-pupil: var(--_pupil); --qee-bg: var(--_bg); }
 * { box-sizing: border-box; }
 .qee-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .wrap { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; }
 /* the terminal title bar: face · name · tagline, with three small square window marks */
-.bar { display: flex; align-items: center; gap: var(--qee-space-2);
-  padding: 12px var(--qee-space-3); border-bottom: 1px solid var(--qee-border); }
-.bar .qee-face { width: var(--qee-face-size); height: auto; max-height: 46px; flex: 0 0 auto; }
+.bar { display: flex; align-items: center; gap: var(--_space-2);
+  padding: 12px var(--_space-3); border-bottom: 1px solid var(--_border); }
+.bar .qee-face { width: var(--_face-size); height: auto; max-height: 46px; flex: 0 0 auto; }
 .htext { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
 h1 { font-size: 14px; margin: 0; font-weight: 600; letter-spacing: .3px; }
-.sub { color: var(--qee-dim); font-size: 11px; }
+.sub { color: var(--_dim); font-size: 11px; }
 .dots { display: flex; gap: 5px; flex: 0 0 auto; }
-.dots i { width: 8px; height: 8px; background: var(--qee-border); display: block; }
-.body { display: flex; flex-direction: column; gap: var(--qee-space-2); padding: var(--qee-space-3); }
-.chips { display: flex; flex-wrap: wrap; gap: var(--qee-space-1); }
+.dots i { width: 8px; height: 8px; background: var(--_border); display: block; }
+.body { display: flex; flex-direction: column; gap: var(--_space-2); padding: var(--_space-3); }
+.chips { display: flex; flex-wrap: wrap; gap: var(--_space-1); }
 .chip, .send { font: inherit; cursor: pointer; }
 /* chips read as suggested commands: a leading caret, squared, never pills */
-.chip { background: transparent; color: var(--qee-fg); border: 1px solid var(--qee-border);
+.chip { background: transparent; color: var(--_fg); border: 1px solid var(--_border);
   border-radius: 6px; padding: 8px 12px 8px 10px; font-size: 13px; line-height: 1.2; min-height: 38px; }
-.chip::before { content: "> "; color: var(--qee-accent); }
-.chip:hover { border-color: var(--qee-accent); }
-form { display: flex; gap: var(--qee-space-1); }
+.chip::before { content: "> "; color: var(--_accent); }
+.chip:hover { border-color: var(--_accent); }
+form { display: flex; gap: var(--_space-1); }
 form[hidden] { display: none; }
 /* the prompt line: a real command line with a caret; the input is borderless inside it */
 .prompt { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px;
-  background: var(--qee-bg); border: 1px solid var(--qee-border); border-radius: 6px; padding: 0 12px; }
-.prompt::before { content: ">"; color: var(--qee-accent); font-weight: 700; flex: 0 0 auto; }
-.prompt:focus-within { border-color: var(--qee-accent); }
-input[type=text] { flex: 1; min-width: 0; background: transparent; color: var(--qee-fg);
+  background: var(--_bg); border: 1px solid var(--_border); border-radius: 6px; padding: 0 12px; }
+.prompt::before { content: ">"; color: var(--_accent); font-weight: 700; flex: 0 0 auto; }
+.prompt:focus-within { border-color: var(--_accent); outline: 2px solid transparent; }  /* drawn in forced colors */
+input[type=text] { flex: 1; min-width: 0; background: transparent; color: var(--_fg);
   border: 0; padding: 12px 0; font: inherit; font-size: 15px; }
 input[type=text]:focus-visible { outline: none; }
+::placeholder { color: var(--_dim); opacity: 1; }
 /* the send is a compact enter key — the accent stays on Qee + links, not a big filled block */
 .send { flex: 0 0 auto; width: 46px; display: grid; place-items: center;
-  background: var(--qee-surface); color: var(--qee-accent); border: 1px solid var(--qee-border);
+  background: var(--_surface); color: var(--_accent); border: 1px solid var(--_border);
   border-radius: 6px; font-size: 17px; }
-.send:hover { border-color: var(--qee-accent); }
-:focus-visible { outline: 2px solid var(--qee-accent); outline-offset: 2px; }
+.send:hover { border-color: var(--_accent); }
+:focus-visible { outline: 2px solid var(--_accent); outline-offset: 2px; }
+/* the question, echoed like a command that has just been run */
+.asked { color: var(--_dim); font-size: 13px; margin-bottom: var(--_space-1); overflow-wrap: anywhere; }
+.asked::before { content: "> "; color: var(--_accent); }
 /* the answer is an output block on an accent rail; the verdict is a mono [tag] */
-.card { background: var(--qee-msg-bg); color: var(--qee-msg-fg); border: 1px solid var(--qee-border);
-  border-left: 2px solid var(--qee-accent); border-radius: 6px; padding: var(--qee-space-2) 16px; }
-.badge { font-family: var(--qee-font-mono); font-size: 11px; letter-spacing: .3px; color: var(--qee-dim); }
+.card { background: var(--_msg-bg); color: var(--_msg-fg); border: 1px solid var(--_border);
+  border-left: 2px solid var(--_accent); border-radius: 6px; padding: var(--_space-2) 16px;
+  overflow-wrap: anywhere; }  /* a long address or compound would be cut off at the edge */
+.badge { font-family: var(--qee-font-mono); font-size: 11px; letter-spacing: .3px; color: var(--_dim); }
 /* the cache tag (Q24): a cached answer says so — same instant answer, now with a reason + a wink */
-.cache { font-family: var(--qee-font-mono); font-size: 11px; color: var(--qee-dim); margin-left: 8px; }
+.cache { font-family: var(--qee-font-mono); font-size: 11px; color: var(--_dim); margin-left: 8px; }
 .answer { margin: 8px 0 0; white-space: pre-wrap; line-height: 1.5; font-size: 15px; }
-.meta { margin-top: 12px; color: var(--qee-dim); font-size: 12px;
-  border-top: 1px dashed var(--qee-border); padding-top: 10px; }
-.meta a, .src { color: var(--qee-accent); } a.src { cursor: pointer; }
-.mailto { color: var(--qee-accent); text-decoration: none; }
-.privacy { color: var(--qee-dim); font-size: 11px; margin: 0; }
+.meta { margin-top: 12px; color: var(--_dim); font-size: 12px;
+  border-top: 1px dashed var(--_border); padding-top: 10px; }
+.meta:empty { display: none; }
+.meta a, .src { color: var(--_accent); } a.src { cursor: pointer; }
+.mailto { color: var(--_accent); text-decoration: none; display: inline-block; padding: 5px 0; }
+.privacy { color: var(--_dim); font-size: 11px; margin: 0; }
 .privacy[hidden] { display: none; }
 /* EU AI Act Art. 50 first-contact disclosure — shown before the first interaction, once per
    browsing session (sessionStorage "qee-ai-noticed"). Same muted chrome as .privacy. */
-.ai-note { color: var(--qee-dim); font-size: 11px; margin: 0 0 6px; }
+.ai-note { color: var(--_dim); font-size: 11px; margin: 0 0 6px; }
 .ai-note[hidden] { display: none; }
 .thinking::after { content: "▍"; animation: qee-cursor 1s steps(2) infinite; }
 @keyframes qee-cursor { 50% { opacity: 0; } }
 /* feedback (Q16): a discreet stroke-glyph row — a letter to the owner, not a score */
-.fb { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
-.fb-b { display: inline-flex; padding: 3px; background: none; border: 0; cursor: pointer;
-  color: var(--qee-dim); border-radius: 4px; }
-.fb-b:hover:not(:disabled) { color: var(--qee-accent); }
-.fb-b:disabled { opacity: .4; cursor: default; }
+.fb { margin-top: 4px; display: flex; align-items: center; gap: 2px; }
+.fb-b { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  background: none; border: 0; cursor: pointer; color: var(--_dim); border-radius: 4px; }
+.fb-b:not([aria-disabled]):hover { color: var(--_accent); }
+.fb-b[aria-disabled] { opacity: .4; cursor: default; }
 /* a stroke chevron drawn with two borders (no SVG, no emoji): up = helpful, down = not helpful */
 .fb-i { display: inline-block; width: 7px; height: 7px; border-right: 2px solid currentColor;
   border-bottom: 2px solid currentColor; }
 .fb-i.up { transform: rotate(-135deg); margin-top: 3px; }
 .fb-i.down { transform: rotate(45deg); margin-bottom: 3px; }
-.fb-q { color: var(--qee-dim); font-size: 12px; margin-right: 2px; }
-.fb-msg { color: var(--qee-dim); font-size: 12px; }
-pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 6px; overflow-x: auto; }
+.fb-q { color: var(--_dim); font-size: 12px; margin-right: 6px; }
+.fb-msg { color: var(--_dim); font-size: 12px; margin-left: 6px; }
+pre, code { background: var(--_bg); color: var(--_fg); font-family: var(--qee-font-mono); font-size: .93em; }
+code { padding: 1px 4px; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+pre { margin: 8px 0; padding: 10px; border-radius: 6px; white-space: pre-wrap; }
+@media (pointer: coarse) {  /* room for a finger; into smaller text than 16px iOS zooms the page */
+  .chip, .send, input[type=text] { min-height: 44px; }
+  input[type=text] { font-size: 16px; }
+  .fb-b { width: 44px; height: 44px; }
+}
 @media (prefers-reduced-motion: reduce) { .thinking::after { animation: none; } }
 `;
 
@@ -110,13 +121,12 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 6px; over
     <span class="htext"><h1 class="name">…</h1><span class="sub"></span></span>
     <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
   <div class="body">
-    <span class="qee-sr" data-qee-live aria-live="polite"></span>
     <p class="ai-note" hidden></p>
-    <div class="chips" role="group" aria-label="suggested questions"></div>
+    <div class="chips" role="group" aria-label="suggested questions" data-qee-label="suggested"></div>
     <form autocomplete="off">
-      <label class="qee-sr" for="qee-q">Your question</label>
+      <label class="qee-sr" for="qee-q" data-qee-label="question">Your question</label>
       <span class="prompt"><input id="qee-q" type="text" maxlength="500" placeholder="ask a question…" /></span>
-      <button class="send" type="submit" aria-label="send"><span aria-hidden="true">↵</span></button>
+      <button class="send" type="submit" aria-label="send" data-qee-label="send"><span aria-hidden="true">↵</span></button>
     </form>
     <div class="out" role="log" aria-live="polite" aria-atomic="false"></div>
     <p class="privacy"></p>
@@ -129,20 +139,17 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 6px; over
   const T = {
     en: { thinking: "thinking", err: "Connection hiccup — try again.",
       ask: "ask the real human →", srcs: "sources", ph: "ask a question…",
-      helpful: "helpful", unhelpful: "not helpful", noted: "Noted — this goes to the owner.",
+      helpful: "helpful", unhelpful: "not helpful", thanks: "Thanks!", noted: "Noted — this goes to the owner.",
       fb_prompt: "Was this helpful?",
       cached: "cache ✓", tagline: "answers only from verified notes",
       ai_notice: "You're talking to an AI — answers come only from signed notes." },
   };
-  const esc = (s) => String(s).replace(/[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
   class QeeTerminal extends HTMLElement {
     connectedCallback() {
       if (this._up) return;
       this._up = true;
       const root = this.attachShadow({ mode: "open" });
-      root.innerHTML = HTML;
+      fill(root, HTML);
       this._root = root;
       // language preference: an explicit `lang` attribute (host/studio) wins over the browser's
       // default, reduced to a 2-letter code. The actual language is chosen in _boot against the set
@@ -156,11 +163,11 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 6px; over
       this._freetext = this.getAttribute("freetext") !== "false";   // Q5.1: chips-only parity with the chat
       this._tagline = this.getAttribute("tagline");                  // Q5.1: per-embed tagline override
       this._privacy = this.getAttribute("privacy");                  // Q5.2: per-embed privacy note (""=hide)
-      this.face = mountFace(root, { live: root.querySelector("[data-qee-live]") });
+      this.face = mountFace(root);
       root.querySelector("form").addEventListener("submit", (e) => {
         e.preventDefault();
-        const v = root.querySelector("#qee-q").value.trim();
-        if (v) this._submit(v);
+        const input = root.querySelector("#qee-q"), v = input.value.trim();
+        if (v) { input.value = ""; this._submit(v); }
       });
       // Delegated, interceptable source clicks (only fires in sources-display="links" mode).
       root.addEventListener("click", (e) => {
@@ -187,6 +194,7 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 6px; over
       // fallback so a missing key never renders blank.
       this._lang = (cfg.strings && cfg.strings[this._langPref]) ? this._langPref : "en";
       this._t = Object.assign({}, T.en, (cfg.strings && cfg.strings[this._lang]) || {});
+      localize(root, this._t, this._lang);
       root.querySelector(".name").textContent = cfg.persona_name;
       root.querySelector(".sub").textContent = this._tagline || this._t.tagline;
       // Art. 50 first-contact AI disclosure: visible before the first interaction, once per browsing
@@ -200,8 +208,8 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 6px; over
       }
       root.querySelector("#qee-q").placeholder = this._t.ph;
       const priv = root.querySelector(".privacy");
-      const note = this._privacy != null ? this._privacy : (cfg.privacy_note || "");
-      if (note) priv.innerHTML = esc(note); else priv.hidden = true;
+      const note = this._privacy != null ? this._privacy : (this._t.privacy ?? cfg.privacy_note);
+      priv.textContent = note; priv.hidden = !note;
       if (!this._freetext) root.querySelector("form").hidden = true;  // chips-only mode
       const chips = (cfg.chips && cfg.chips[this._lang]) || (cfg.chips && cfg.chips.en) || [];
       const box = root.querySelector(".chips");
@@ -214,32 +222,32 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 6px; over
     }
 
     async _submit(question) {
-      const root = this._root, t = this._t, out = root.querySelector(".out");
-      out.innerHTML = `<div class="card"><span class="answer thinking">${t.thinking}</span></div>`;
+      const t = this._t, out = this._root.querySelector(".out");
+      const asked = `<div class="asked">${esc(question)}</div>`;
+      const turn = this._turn = (this._turn || 0) + 1;
+      out.innerHTML = `${asked}<div class="card"><span class="answer thinking">${esc(t.thinking)}</span></div>`;
       this.face.state("thinking");
-      let data;
-      try {
-        data = await protocol.ask({ question, lang: this._lang });
-      } catch {
-        out.innerHTML = this._card({ answer: t.err, verdict: "error" });
-        this.face.state("error");
-        return;
-      }
-      out.innerHTML = this._card(data);
+      const data = await protocol.ask({ question, lang: this._lang }).catch(() => null);
+      if (turn !== this._turn) return;  // asked again meanwhile, and there is room for one answer
+      out.innerHTML = asked + this._card(data || { answer: t.err, verdict: "error" });
+      if (!data) { this.face.state("error"); return; }
       this.face.reactToVerdict(data);
       this._wireFeedback(out, question);
-      this._mermaid(out);
     }
 
     // One feedback bit per answered card (Q16). Stroke glyphs only, no free-text; one vote then dead.
     _wireFeedback(scope, question) {
       const row = scope.querySelector("[data-qee-fb]");
       if (!row) return;
+      let voted = false;
       const vote = (signal) => {
-        row.querySelectorAll(".fb-b").forEach((b) => { b.disabled = true; });
-        protocol.feedback({ question, signal });
-        if (signal === "up") { this.face.happy(); }
-        else { this.face.acknowledge(); row.querySelector("[data-fb-msg]").textContent = this._t.noted; }
+        if (voted) return;
+        voted = true;
+        // Not `disabled`: whoever pressed it with the keyboard would lose their place on the page.
+        row.querySelectorAll(".fb-b").forEach((b) => b.setAttribute("aria-disabled", "true"));
+        protocol.feedback({ question, signal, lang: this._lang });
+        row.querySelector("[data-fb-msg]").textContent = signal === "up" ? this._t.thanks : this._t.noted;
+        signal === "up" ? this.face.happy() : this.face.acknowledge();
       };
       row.querySelectorAll(".fb-b").forEach(
         (b) => b.addEventListener("click", () => vote(b.getAttribute("data-fb"))));
@@ -248,7 +256,7 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 6px; over
     _card(d) {
       // A cache hit is not hidden, it's explained: the same question gets the same instant answer,
       // and the tag (+ the wink the core plays) says why (Q24).
-      const badge = `<span class="badge">[${esc(d.verdict)}]</span>`
+      const badge = `<span class="badge">[${esc(this._t[d.verdict] || d.verdict)}]</span>`
         + (d.cached ? `<span class="cache">${esc(this._t.cached)}</span>` : "");
       let meta = "";
       if (this._srcMode !== "none" && d.sources && d.sources.length) {
@@ -259,10 +267,10 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 6px; over
               ? `<a class="src" data-qee-src href="${esc(s.href)}">${esc(s.title)}</a>`
               : `<span class="src">${esc(s.title)}</span>`).join(", ")
           : d.sources.map((s) => esc(s.path)).join(", ");
-        meta += `${this._t.srcs}: ${inner}<br>`;
+        meta += `${esc(this._t.srcs)}: ${inner}<br>`;
       }
       const mailto = this._cfg && this._cfg.mailto
-        ? `<a class="mailto" href="mailto:${esc(this._cfg.mailto)}">${this._t.ask}</a>` : "";
+        ? `<a class="mailto" href="mailto:${esc(this._cfg.mailto)}">${esc(this._t.ask)}</a>` : "";
       // A feedback row only on a real answer — never on a decline/no_coverage/error (those are honest
       // outcomes, not a quality miss). Two stroke chevrons, wired in _wireFeedback (no inline handlers).
       const fb = d.verdict === "answer" ? `<div class="fb" data-qee-fb>
@@ -271,29 +279,8 @@ pre.mermaid { background: var(--qee-bg); padding: 10px; border-radius: 6px; over
         <button type="button" class="fb-b" data-fb="down" aria-label="${esc(this._t.unhelpful)}"><i class="fb-i down"></i></button>
         <span class="fb-msg" data-fb-msg></span></div>` : "";
       return `<div class="card">${badge}
-        <div class="answer">${this._body(d.answer)}</div>
+        <div class="answer" lang="${esc(d.language || this._lang)}">${marked(d, prose(d.answer))}</div>
         <div class="meta">${meta}${mailto}</div>${fb}</div>`;
-    }
-
-    _body(text) {
-      const parts = String(text).split(/```mermaid\n?/);
-      if (parts.length === 1) return esc(text);
-      let html = esc(parts[0]);
-      for (let i = 1; i < parts.length; i++) {
-        const [code, ...rest] = parts[i].split("```");
-        html += `<pre class="mermaid">${esc(code)}</pre>` + esc(rest.join("```"));
-      }
-      return html;
-    }
-
-    async _mermaid(scope) {
-      const nodes = scope.querySelectorAll("pre.mermaid");
-      if (!nodes.length) return;
-      try {
-        const m = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
-        m.default.initialize({ startOnLoad: false, theme: mermaidTheme(nodes[0]) });
-        await m.default.run({ nodes });
-      } catch { /* leave the code block as text */ }
     }
   }
 

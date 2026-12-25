@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """``thinqee diff`` — which of a persona's bound answers a commit changes.
 
-Answers are deterministic on ``(question, kb_sha, prompt_version, model_id, mode)`` and cached under
-exactly that key (``api/cache.py``). So given two KB commits we can render precisely which of the
+An answer is cached under everything it depends on: the question, the content of the notes and prompts,
+and how the model is asked (``api/cache.py``). So given two KB commits we can render precisely which of the
 *bound* questions (the eval set + the widget chips) now answer differently — verdict, sources, or
 text. No other docs/persona tool can do that, and it is the governance payoff of the git-host team
 layer (Q19): review what a knowledge PR *does* to answers before merging.
@@ -166,30 +166,28 @@ def exit_code(report: DiffReport, fail_on: str) -> int:
 @dataclass
 class RunCounter:
     misses: int = 0
+    answers: dict[str, DiffAnswer] = field(default_factory=dict)  # by cache key, for this run only
 
 
 def cached_ask(
     question: str,
     *,
     cache,
-    kb_sha: str,
-    prompt_version: str,
-    model_id: str,
+    key: Callable[[str], str],
     compute: Callable[[str], DiffAnswer],
     counter: RunCounter,
 ) -> DiffAnswer:
-    """The answer visitors actually get: a **read-only** cache lookup keyed by this side's ``kb_sha``
-    (so a warmed side is free), falling back to ``compute`` (one model run, counted). Never writes the
-    shared cache — a page-less write of a site-lane answer would corrupt live serving."""
-    from thinqee.api.cache import cache_key
-
-    key = cache_key(question, kb_sha=kb_sha, prompt_version=prompt_version,
-                    model_id=model_id, mode="qa", page=None)
-    hit = cache.get(key)
-    if hit is not None:
-        return DiffAnswer.from_payload(hit)
-    counter.misses += 1
-    return compute(question)
+    """The answer visitors actually get: a **read-only** cache lookup by this side's ``key`` (see
+    ``answer_keys``; a warmed side is free), falling back to ``compute`` (one model run, counted). Never
+    writes the shared cache — a page-less write of a site-lane answer would corrupt live serving. The same
+    key on both sides is the same answer: asked again, a model rewords, and that is no change."""
+    this = key(question)
+    if this not in counter.answers:
+        hit = cache.get(this)
+        if hit is None:
+            counter.misses += 1
+        counter.answers[this] = compute(question) if hit is None else DiffAnswer.from_payload(hit)
+    return counter.answers[this]
 
 
 # ── Rendering ─────────────────────────────────────────────────────────────────────────────────────

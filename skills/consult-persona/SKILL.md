@@ -32,6 +32,8 @@ Response: `{ answer, verdict, sources[], template_refs[], lane, language, cached
 - **`verdict: "no_coverage"`** → "not in their notes yet." That is a **valid, expected** result —
   relay it honestly; do not retry, paraphrase, or substitute a generic answer.
 - **HTTP 429 / budget mode** → back off; the API is rate-limited and free-tier friendly. Retry later.
+- **HTTP 503 / `verdict: "unavailable"`** → the persona's model did not answer in time. Say so, and try
+  again in a few minutes at the earliest.
 
 Never present a generic best-practice as if it were this person's view. The whole point is the
 grounded, in-voice answer — or an honest "not in my notes."

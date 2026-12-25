@@ -3,8 +3,8 @@
 `thinqee serve` publishes the widget as **two custom elements** — `<qee-terminal>` (a full-panel Q&A
 surface) and `<qee-chat>` (a floating corner chat) — plus a single script bundle (`/widget.js`) that
 registers both. The bundle is self-contained — the Qee face (SVG + CSS) is baked inline from
-`faces.json`, so embedding adds **no** extra network requests beyond the one bundle. Everything renders
-in a **Shadow DOM**, so the widget's styles never leak into your page and yours never leak in — you theme
+`faces.json` — and the widget contacts the server its script came from and **nobody else**. Everything
+renders in a **Shadow DOM**, so the widget's styles never leak into your page and yours never leak in — you theme
 it only through the documented CSS custom properties below. Both skins hit the same `/api/ask`, the same
 cache and the same guardrails, so they give the **identical** cited answer to the same question.
 
@@ -14,52 +14,118 @@ decision, not a gap: the bundle you serve is the bundle you deployed, versioned 
 
 **Browser support, honestly:** the widget sticks to baseline standards — custom elements, Shadow DOM,
 CSS custom properties — available in all evergreen browsers (Chrome/Edge, Firefox, Safari ≈ 2021+),
-and feature-detects newer APIs (`visualViewport`) so their absence degrades gracefully. Automated
-tests run in Chromium; no support for IE or legacy Edge.
+and feature-detects newer APIs (`visualViewport`) so their absence degrades gracefully. It was last tried
+in Chromium, Firefox and WebKit with 0.10.0rc1; no support for IE or legacy Edge.
 
-## Option A — same-origin (full theming)
+## Put it on your page
 
-Serve your page from the same origin as your thinqee deployment and drop in the element + the bundle:
+Place the element where the widget belongs and load the bundle from your thinqee server:
+
+```html
+<qee-terminal></qee-terminal>
+<script type="module" src="https://your-thinqee-host/widget.js"></script>
+```
+
+The widget sends its questions to the server the script came from. If your page has another address than
+that server, and most do, name the address of the page in the server's environment:
+
+```
+THINQEE_ALLOWED_ORIGINS=https://your-site.eu   # scheme and host; separate several with commas
+```
+
+Without it the browser refuses to load the script. Restart the server after changing it.
+
+The bundle registers each element once, so including the script twice is safe. Theme the widget by setting
+the tokens below on the element or any ancestor: custom properties inherit **through** the Shadow DOM.
+
+**Your page and the server share one address,** for instance behind one reverse proxy? Then the short form
+does, and nothing has to be allowed:
 
 ```html
 <qee-terminal></qee-terminal>
 <script type="module" src="/widget.js"></script>
 ```
 
-That is the whole embed. The bundle registers `<qee-terminal>` once (re-including the script is safe).
-Theme it by setting the tokens below on the element or any ancestor — custom properties inherit **through**
-the Shadow DOM, which is exactly why this pattern is used.
+**Your site sends a `Content-Security-Policy`?** Add your thinqee host to `script-src` and `connect-src`,
+nothing else. A browser older than March 2023 shows the widget unstyled then, unless `style-src` allows
+`'unsafe-inline'`.
 
-## Option B — iframe (any site, cross-origin)
+**Your site builder takes iframes but no scripts?** Put the widget on a small page of your own and frame
+that page. Never frame the instance itself: its `/` is the owner's sign-in, not a page for visitors.
 
-```html
-<iframe src="https://your-thinqee-host/" title="Ask my persona"
-        style="width:100%;max-width:640px;height:520px;border:0"></iframe>
+## React and Next.js
+
+React renders both elements like any other tag, but TypeScript has to be told that they exist, for instance in
+`thinqee.d.ts`:
+
+```ts
+import "react";
+
+declare module "react" {
+  interface QeeAttributes extends HTMLAttributes<HTMLElement> {
+    freetext?: "false";
+    [attribute: string]: unknown;
+  }
+  namespace JSX {
+    interface IntrinsicElements {
+      "qee-chat": QeeAttributes;
+      "qee-terminal": QeeAttributes;
+    }
+  }
+}
 ```
 
-Simplest for a foreign origin. CSS custom properties do not cross the iframe boundary, so the token API
-below applies to same-origin embeds; an iframe is themed from the deployment itself.
+In Next.js the corner chat goes into the root layout. When a visitor moves on to another page it stays, and the
+conversation with it:
+
+```tsx
+import Script from "next/script";
+import type { ReactNode } from "react";
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return (
+    <html lang="en">
+      <body>
+        {children}
+        <qee-chat />
+        <Script type="module" crossOrigin="anonymous" src="https://your-thinqee-host/widget.js" />
+      </body>
+    </html>
+  );
+}
+```
+
+- Without `crossOrigin` the browser loads the script twice.
+- Write values as text. React leaves out what is `{false}`, so `freetext={false}` would keep the input. The type
+  above refuses it.
+- Attributes are read once, when the element appears. If one can change, as `lang` does with a language switch,
+  make it the `key` as well: `<qee-chat key={lang} lang={lang} />`. The conversation then starts over.
+- Your own computer is another address, so name both while you develop:
+  `THINQEE_ALLOWED_ORIGINS=https://your-site.eu,http://localhost:3000`.
+
+Tried with Next.js 16 and React 19. In a React app without Next.js, the script tag from above goes into
+`index.html`.
 
 ## The token API
 
-Set any of these on `<qee-terminal>` (or an ancestor). Unset tokens fall back to the `terminal` defaults,
-so the widget always renders.
+Set any of these on `<qee-terminal>`, or on an element around it such as `:root` for the whole site. Unset
+tokens fall back to the `terminal` defaults, so the widget always renders.
 
 | Token | What it controls | `terminal` default |
 |---|---|---|
-| `--qee-accent` | Qee's face, the send button, focus rings, active chips | `#e8873c` |
+| `--qee-accent` | the face, the send button, focus rings, active chips | the accent of your `faces.json`, for Qee `#e8873c` |
 | `--qee-fg` | primary text | `#d7e0ea` |
 | `--qee-dim` | secondary text, source line | `#7d8b9c` |
 | `--qee-bg` | widget background, Qee's cursor slit | `#0b0f14` |
 | `--qee-surface` | chips, input, answer card | `#121821` |
 | `--qee-border` | borders and dividers | `#223042` |
-| `--qee-pupil` | the block-cursor pupil | `#0b0f14` |
+| `--qee-pupil` | the block-cursor pupil | the pupil of your `faces.json`, for Qee `#0b0f14` |
 | `--qee-msg-bg` / `--qee-msg-fg` | answer-card surface / text | `--qee-surface` / `--qee-fg` |
 | `--qee-radius` | panel/card radius (the terminal keeps its command elements squarer for a console look) | `12px` / `10px` (chat) |
 | `--qee-face-size` | the size of Qee's face in the header (both skins) — bump it to make Qee bigger | `56px` / `52px` (chat) |
 | `--qee-launcher-face-size` | the size of Qee's face inside the corner-chat launcher (circle and `note`) | `52px` |
 | `--qee-space-1/2/3` | spacing scale | `8/14/20px` |
-| `--qee-font-mono` / `--qee-font-sans` | the two font stacks | mono / system sans |
+| `--qee-font-mono` / `--qee-font-sans` | the two font stacks; these two only on the widget itself | mono / system sans |
 | `--qee-font` | which stack the chrome uses | `var(--qee-font-mono)` |
 | `--qee-divider` | the dashed hairline between header / messages / input (corner chat) | `1px dashed var(--qee-border)` |
 | `--qee-panel-shadow` | the corner chat's drop shadow (soften + offset it for paper) | `0 12px 40px …` |
@@ -73,7 +139,7 @@ corner chat with the note launcher (the same tokens work on `<qee-terminal>`):
 
 ```html
 <qee-chat launcher="note" corner-fold="bottom-right" style="
-  --qee-accent:#B0512A; --qee-fg:#3D2E24; --qee-dim:#8A7361;
+  --qee-accent:#B0512A; --qee-fg:#3D2E24; --qee-dim:#7F6A59;
   --qee-bg:#FAF3E7; --qee-surface:#FFFBF2; --qee-border:#E9DCC6; --qee-pupil:#3D2E24;
   --qee-font:var(--qee-font-sans); --qee-radius:10px;
   --qee-launcher-surface:#FFFBF2; --qee-divider:1px dashed #D8C3A8;
@@ -100,18 +166,18 @@ token API:
 Configure it per embedding with attributes (behaviour) — theme it with the same tokens as above (they
 pierce this Shadow DOM too, so the `warm` set gives the corner chat the same warm look).
 
-**The grammar (ADR-014): a discrete choice is an attribute, a stepless value is a CSS token.** So
+**The grammar: a discrete choice is an attribute, a stepless value is a CSS token.** So
 `badge-corner` (one of four corners) is an attribute, while `--qee-badge-offset` (how far the dot sits
 from it) is a token. This rule — not per-feature taste — decides how any new option is exposed.
 
 | Attribute / token | What it does | Default |
 |---|---|---|
-| `lang` | the widget's UI language (`en` or `de`) — chips, labels, and the `lang` sent with each question, which the server also uses to voice its own lines (decline / rate-limit / budget) in that language when the persona's `voice.yaml` provides them; works on both skins | browser language |
-| `page` | the one context field sent to `/api/ask` — nudges retrieval toward the matching site-note (no referrer, no history, no identity) | `location.pathname` |
+| `lang` | the widget's language — chips, labels, the privacy line, and the server's lines about itself (rate limit, budget, outage). An answer or a refusal comes in the language of the question; this one decides where a question does not tell ("Prices?"). `en` and `de` are built in, a persona can add more; works on both skins | browser language |
+| `page` | the one context field sent to `/api/ask` — nudges retrieval toward the matching site-note (no referrer, no history, no identity) | the current `location.pathname`, also on a single-page site |
 | `freetext` | `false` hides the input row → **chips-only** mode: only curated, pre-warmed answers, zero model risk (flip to free text after your eval is green) — works on both skins | free text on |
 | `sources-display` | `links` shows human titles (clickable only when the note carried a signed link), `paths` shows file paths, `none` hides the sources line — works on both skins | `links` (`<qee-terminal>` defaults to `paths`) |
 | `tagline` | the small line under Qee's name (both skins) — set your own, or leave it for the localized default (`answers only from verified notes`) | localized default |
-| `privacy` | the small privacy line under the input (both skins) — set your own, or `privacy=""` to hide it; otherwise the deployment's `THINQEE_PRIVACY_NOTE` (default `Questions may be logged anonymously.`) | deployment note |
+| `privacy` | the small privacy line under the input (both skins) — set your own, or `privacy=""` to hide it; otherwise the deployment's `THINQEE_PRIVACY_NOTE`, or the `privacy` line per language from `voice.yaml` | `Questions may be logged anonymously.` / `Fragen können anonym gespeichert werden.` |
 | `site-chips` | URL of the per-page chips file (below) | `/site-chips.json` |
 | `launcher` | `circle` = a round face button; `note` = a crisp post-it that morphs open into the panel | `circle` |
 | `side` | which corner the launcher/panel sit in — `right` or `left` | `right` |
@@ -175,7 +241,7 @@ the two persisted values below). It is used only to reformulate the question —
 grounded in signed notes and cited, exactly as a first turn. When a follow-up **is** rewritten, the
 panel shows a small `understood as: <the standalone question>` line so a wrong resolution is visible,
 not silent (its label is the `understood` `ui:` key, themable per language via `voice.yaml`). The
-full-panel `<qee-terminal>` is single-shot and sends no history. (Engine detail: ADR-023.)
+full-panel `<qee-terminal>` is single-shot and sends no history.
 
 **App context — `context` (custom & native embedders).** `POST /api/ask` accepts an optional
 `context` string: free-form "where the user is" (the doc section, the app screen or state, the selected
@@ -188,7 +254,7 @@ opt-in, not on by default; and two requests with **different** `context` get **s
 your configured model endpoint as background for the rewriter; the engine treats it as opaque, keeps no
 session, and stores nothing — but *what you place in it is your responsibility*. Keep it to
 non-personal app state (a page id, a screen name, a public entity), never a user's identity or private
-details. The stock widget does not set `context` today (an attribute for it is parked, ADR-028); custom
+details. The stock widget does not set `context` today (an attribute for it is parked); custom
 pages and native clients set it directly on the contract (see [`native-clients.md`](native-clients.md)).
 
 **Source links are interceptable.** A click on a source link is delegated on the element and dispatches a
@@ -202,13 +268,19 @@ dictation (the mic on the on-screen keyboard) — it is free, private, and works
 ## Notes
 
 - **Accessibility:** the answer area is a `role="log"` live region; chips are real `<button>`s; the input
-  has a label and visible focus rings; the face is `aria-hidden` while its state is announced in a
-  visually-hidden live region — screen-reader users get the same information. The corner chat's panel is a
-  `role="dialog" aria-modal` with a focus trap; `Escape` closes it and focus returns to the launcher.
+  has a label and visible focus rings. The face is `aria-hidden`: whatever it expresses also stands in the
+  tag above the answer. Labels, tags and names come in the widget's language, and an answer is marked with
+  its own, so a screen reader pronounces it right. The corner chat's panel is a `role="dialog" aria-modal`
+  with a focus trap; `Escape` closes it and focus returns to the launcher. Every theme on this page and in
+  the studio keeps text at 4.5:1 or better; if you pick your own colours, the studio shows you theirs.
 - **Motion:** `prefers-reduced-motion` disables the face's transitions and gaze, and collapses the corner
   chat's open/close morph to a short fade (no scale travel); states still change.
 - **Mobile:** the corner chat opens as a full-width bottom-sheet — safe-area aware, height bound to the
   visible viewport so the on-screen keyboard never hides the input, with the page behind it scroll-locked.
+- **Formatting:** code and bold text from your notes look like that in an answer. Everything else stays text.
+  That includes a link, because the model could make up where it leads. Put yours in the `href` of the note, and
+  the source under the answer leads there (`sources-display="links"`). A Mermaid diagram shows as its source,
+  because drawing it would take another project's code in your page.
 - **Native / WebView apps:** embed the widget in a WebView, or build a native client against the same
   `POST /api/ask` contract — see [`native-clients.md`](native-clients.md).
 - **Draggable launcher:** with `draggable="true"`, the launcher's position is stored locally
@@ -219,6 +291,8 @@ dictation (the mic on the on-screen keyboard) — it is free, private, and works
   corner chat at the top of the thread when the panel first opens. It is **default-active and never
   silent** — a deployment may reword it (`voice.yaml ui: → ai_notice`, or `THINQEE_AI_NOTICE`), but an
   empty override falls back to the engine copy. It inherits the muted chrome styling (`--qee-dim`).
+  "Are you a real person?" gets the same line for an answer. Every answer the model wrote is also marked for
+  machines, with `digitalSourceType` from schema.org.
 - **Local storage, in full:** the only three things the widget stores are that launcher position
   (`localStorage`, above), a per-page "already announced this session" marker (`sessionStorage`,
   key `qee-announced:<page>`) so a curated page waves at most once per session, and the AI-disclosure

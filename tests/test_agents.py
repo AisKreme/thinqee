@@ -9,9 +9,13 @@ import pytest
 from pydantic_ai.models.test import TestModel
 
 from thinqee import voice
+from thinqee.agents.answerer import answer
 from thinqee.agents.gatekeeper import build_gatekeeper, classify, deterministic_screen
 from thinqee.agents.pipeline import ask
+from thinqee.agents.prompts import load_prompt_text
 from thinqee.agents.schemas import Answer, Verdict
+from thinqee.backend import build_model
+from thinqee.config import ConfigError, get_settings
 from thinqee.kb.loader import load_kb
 from thinqee.kb.models import Lane
 
@@ -42,6 +46,15 @@ def test_deterministic_screen_declines(text: str, reason: str) -> None:
     assert result is not None
     assert result.verdict == Verdict.DECLINE
     assert result.decline_reason == reason
+
+
+def test_a_prompt_of_your_own_is_read_like_a_note(tmp_path) -> None:
+    own = tmp_path / "gatekeeper.md"
+    own.write_text("Be brief.\u200b\U000e0041", encoding="utf-8-sig")  # a mark in front, a tag nobody sees
+    assert load_prompt_text("gatekeeper", override_dir=tmp_path) == "Be brief."
+    own.write_bytes("Sei höflich.".encode("cp1252"))
+    with pytest.raises(ConfigError, match="gatekeeper.md: is not saved as UTF-8"):
+        load_prompt_text("gatekeeper", override_dir=tmp_path)
 
 
 def test_deterministic_screen_passes_normal_question() -> None:
@@ -116,6 +129,44 @@ def test_deterministic_decline_mirrors_the_question_language(kb) -> None:
     assert de.answer == voice.line("decline_line", kb, lang="de")
     assert en.answer == voice.line("decline_line", kb, lang="en")
     assert de.answer != en.answer  # the two languages produce different lines
+    assert (de.language, en.language) == ("de", "en")  # what a screen reader picks its voice by
+
+
+@pytest.mark.parametrize("question, language", [("Wie heißt dein Hund?", "de"), ("Quel est ton chien?", "en")])
+def test_an_abstention_names_the_language_of_its_line_not_of_the_model(kb, question, language) -> None:
+    """The owner has no French line, so the visitor reads the English one, whatever the model reports."""
+    from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+    from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+    def no_note(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        tool = info.output_tools[0]
+        args = ({"lane": "craft", "verdict": "answer"} if "lane" in tool.parameters_json_schema["properties"]
+                else {"answer": "Aucune idée.", "verdict": "no_coverage", "sources": [], "language": "fr"})
+        return ModelResponse(parts=[ToolCallPart(tool.name, args)])
+
+    result = ask(question, kb, FunctionModel(no_note))
+    assert result.verdict == Verdict.NO_COVERAGE
+    assert (result.answer, result.language) == (voice.line("no_coverage_line", kb, lang=language), language)
+
+
+@pytest.mark.parametrize("question, language, labels", [
+    ("Brauchen wir Story Points?", "de", ("Position", "Stärkstes Gegenargument", "Was daran etwas ändern würde")),
+    ("Do we need story points?", "en", ("Position", "Strongest counterargument", "What would change it")),
+])
+def test_a_perspective_is_labelled_in_the_language_of_its_answer(kb, question, language, labels) -> None:
+    source = next(n.path for n in kb.notes if n.path.startswith("positions/") and kb.citable_source(n.path))
+    model = TestModel(custom_output_args={"has_stance": True, "position": "A", "counter": "B",
+                                          "would_change": "C", "sources": [source], "language": language})
+    result = ask(question, kb, model, mode="perspective")
+    assert result.answer == "\n".join(f"{label}: {text}" for label, text in zip(labels, "ABC", strict=True))
+
+
+def test_no_documented_stance_is_said_in_the_owners_words(kb) -> None:
+    model = TestModel(custom_output_args={"has_stance": False, "position": "", "counter": "",
+                                          "would_change": "", "sources": [], "language": "fr"})
+    result = ask("Was hältst du von Kanban?", kb, model, mode="perspective")
+    assert (result.verdict, result.language) == (Verdict.NO_COVERAGE, "de")
+    assert result.answer == voice.line("no_coverage_line", kb, lang="de")
 
 
 @pytest.mark.parametrize(
@@ -172,12 +223,40 @@ def test_pipeline_honors_smalltalk_gibberish_decline_without_answerer(kb, reason
     assert result.sources == []
 
 
+# --- the word cap ---------------------------------------------------------------------------
+
+@pytest.fixture(params=["tool", "json_schema"])
+def answered(request, monkeypatch, model, kb):
+    """What an answer that is so many words long, reply after reply, turns into."""
+    for name, value in {"AI_BASE_URL": model.url, "AI_MODEL": "m", "AI_OUTPUT_MODE": request.param}.items():
+        monkeypatch.setenv(name, value)
+
+    def answered(*lengths: int) -> int:
+        model.texts = [" ".join(["word"] * length) for length in lengths]
+        return len(answer("How?", build_model(get_settings()), kb, Lane.CRAFT).answer.split())
+
+    return answered
+
+
+def test_an_answer_that_is_too_long_is_shortened_by_the_model(answered, model) -> None:
+    assert answered(91, 90) == 90
+    assert "answer is 91 words; hard cap is 90" in str(model.requests[1]["messages"])
+
+
+def test_a_long_answer_is_better_than_none(answered, model) -> None:
+    """A small model that is told to be brief may not manage it. After the third try its answer was thrown
+    away, although it was right and named its note, and the visitor read that something had gone wrong."""
+    assert answered(166, 151) == 151 and len(model.requests) == 2
+
+
+def test_an_answer_out_of_all_proportion_is_none(answered) -> None:
+    from pydantic_ai.exceptions import UnexpectedModelBehavior
+
+    with pytest.raises(UnexpectedModelBehavior):
+        answered(500, 500, 500)
+
+
 # --- schema guardrails --------------------------------------------------------------------
-
-def test_answer_word_cap_enforced() -> None:
-    with pytest.raises(ValueError, match="hard cap"):
-        Answer(answer=" ".join(["word"] * 91), verdict="answer")
-
 
 def test_answer_rejects_unknown_verdict() -> None:
     with pytest.raises(ValueError, match="verdict must be one of"):
@@ -293,18 +372,60 @@ def test_pipeline_privacy_neighbour_is_not_screened(kb, monkeypatch) -> None:
 
 # --- ADR-029: cite-or-abstain enforced in the serving pipeline ----------------------------------
 
-def _ask_with_answerer_sources(monkeypatch, kb, sources, *, answer="I run locally."):
+def _ask_with_answerer_sources(monkeypatch, kb, sources, *, answer="I run locally.", verdict="answer",
+                               question="how do I set this up?", templates=("templates/ghost.md",)):
     """Run pipeline.ask with a mocked answerer that emits `sources`, to exercise _enforce_grounding."""
     from thinqee.agents import answerer as answerer_mod
     from thinqee.agents import pipeline as pipeline_mod
 
     gate = TestModel(custom_output_args={"lane": "craft", "verdict": "answer"})
-    amodel = TestModel(custom_output_args={"answer": answer, "verdict": "answer",
-                                           "sources": sources, "language": "en", "template_refs": []})
+    amodel = TestModel(custom_output_args={"answer": answer, "verdict": verdict, "sources": sources,
+                                           "language": "en", "template_refs": list(templates)})
     real = answerer_mod.answer
     monkeypatch.setattr(pipeline_mod, "run_answerer",
                         lambda q, _m, kb_, lane, **kw: real(q, amodel, kb_, lane, **kw))
-    return pipeline_mod.ask("how do I set this up?", kb, gate)
+    return pipeline_mod.ask(question, kb, gate)
+
+
+def test_an_abstention_is_the_owners_sentence_not_the_models(kb, monkeypatch) -> None:
+    """The model says "not in my notes" and invents something in the same breath. Nobody checks that
+    sentence against a source, so nobody gets to read it."""
+    invented = "Not in my notes, but the maintainer spent ten years at a bank."
+    r = _ask_with_answerer_sources(monkeypatch, kb, ["methods/setup.md"], answer=invented,
+                                   verdict="no_coverage")
+    assert r.verdict == Verdict.NO_COVERAGE
+    assert r.answer == voice.line("no_coverage_line", kb, lang="en")
+    assert (r.sources, r.template_refs) == ([], [])
+
+
+def test_a_decline_in_the_models_own_words_becomes_the_owners_line(kb, monkeypatch) -> None:
+    r = _ask_with_answerer_sources(monkeypatch, kb, [], verdict="decline",
+                                   answer="Dazu sage ich nichts, aber privat wohnt der Maintainer in Bonn.",
+                                   question="Wo wohnt eigentlich der Mensch, der das hier betreut?")
+    assert r.verdict == Verdict.DECLINE
+    assert r.answer == voice.line("decline_line", kb, lang="de")
+
+
+@pytest.mark.parametrize("quoted", [
+    "I'm not a general-purpose assistant — I'm one persona with one knowledge base. Ask me about thinqee.",
+    '"I don\'t do legal or medical advice. Ask a human who is qualified."',
+])
+def test_a_decline_line_from_the_guardrails_is_kept_word_for_word(kb, monkeypatch, quoted) -> None:
+    """The owner wrote one line per topic, and the persona contract asks the model to repeat it. The
+    first one runs over a line break in guardrails.md, the second comes back with its quotes."""
+    r = _ask_with_answerer_sources(monkeypatch, kb, [], answer=quoted, verdict="decline")
+    assert r.answer == quoted.strip('"')
+
+
+@pytest.mark.parametrize("almost", [
+    "I don't do legal or medical advice.",                       # a line cut short
+    "the maintainer's private life",                             # in guardrails.md, but not a line
+    "I don't do legal or medical advice. Ask a human who is qualified. The maintainer is a lawyer.",
+    "",
+])
+def test_a_decline_that_is_not_a_whole_line_from_the_guardrails_is_replaced(kb, monkeypatch, almost) -> None:
+    r = _ask_with_answerer_sources(monkeypatch, kb, [], answer=almost, verdict="decline")
+    assert r.answer == voice.line("decline_line", kb, lang="en")
 
 
 def test_grounding_downgrades_answer_citing_only_invalid(kb, monkeypatch) -> None:
@@ -317,6 +438,14 @@ def test_grounding_strips_invalid_keeps_the_answer(kb, monkeypatch) -> None:
     """One valid + stray/invalid cites → the invalid ones are stripped and the answer is kept."""
     r = _ask_with_answerer_sources(monkeypatch, kb, ["methods/setup.md", "concept aliases", "methods/ghost.md"])
     assert r.verdict == Verdict.ANSWER and r.sources == ["methods/setup.md"]
+
+
+def test_a_template_is_named_only_if_there_is_one(kb, monkeypatch) -> None:
+    """Sources were checked and templates were not. A small model named `boring-deployment` and the logistics
+    facts, and a visitor who talks a model into it could have put any text or address there."""
+    named = ["boring-deployment", "https://evil.example", "facts/logistics.yaml", "templates/eval-item.md"]
+    r = _ask_with_answerer_sources(monkeypatch, kb, ["methods/setup.md"], templates=named)
+    assert r.verdict == Verdict.ANSWER and r.template_refs == ["templates/eval-item.md"]
 
 
 def test_grounding_keeps_all_valid_including_facts_form(kb, monkeypatch) -> None:

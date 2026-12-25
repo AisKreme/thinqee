@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from thinqee.api.app import create_app
-from thinqee.config import get_settings
+from thinqee.config import ConfigError, get_settings
 from thinqee.kb.loader import load_kb
 
 TOKEN = "s3cret-owner-token-at-least-32-chars-long"
@@ -110,6 +110,19 @@ def test_brute_force_is_rate_limited(monkeypatch, tmp_path, kb) -> None:
     assert client.get("/api/owner/status", headers=_auth()).status_code == 200
 
 
+def test_someone_elses_guessing_does_not_slow_the_owner(monkeypatch, tmp_path, kb) -> None:
+    """Behind the proxy every connection comes from the proxy. Guesses count against the visitor."""
+    monkeypatch.setenv("THINQEE_TRUST_PROXY", "1")
+    client = _client(monkeypatch, tmp_path, kb)
+
+    def guess(address: str) -> int:
+        headers = {**_auth("wrong"), "X-Forwarded-For": address}
+        return client.get("/api/owner/status", headers=headers).status_code
+
+    assert 429 in [guess("203.0.113.7") for _ in range(12)]
+    assert guess("198.51.100.4") == 401
+
+
 def test_owner_responses_are_never_cached(monkeypatch, tmp_path, kb) -> None:
     r = _client(monkeypatch, tmp_path, kb).get("/api/owner/status", headers=_auth())
     assert r.headers["cache-control"] == "no-store"
@@ -132,10 +145,53 @@ def test_login_sets_httponly_samesite_cookie(monkeypatch, tmp_path, kb) -> None:
     assert "max-age" not in sc                                 # session cookie — dies with the browser
 
 
+@pytest.mark.parametrize(("headers", "secure"), [({"X-Forwarded-For": "203.0.113.7"}, True), ({}, False)])
+def test_the_cookie_is_https_only_when_the_owner_came_through_the_proxy(
+        monkeypatch, tmp_path, kb, headers, secure) -> None:
+    """The compose file trusts Caddy and also opens the port on the machine itself. There is no TLS on
+    that way in, and Safari drops a `Secure` cookie even from localhost: signing in would do nothing."""
+    monkeypatch.setenv("THINQEE_TRUST_PROXY", "1")
+    r = _client(monkeypatch, tmp_path, kb).post("/api/owner/login", json={"token": TOKEN}, headers=headers)
+    assert ("secure" in r.headers["set-cookie"].lower()) is secure
+
+
 def test_wrong_login_401_then_rate_limited(monkeypatch, tmp_path, kb) -> None:
     client = _client(monkeypatch, tmp_path, kb)
     codes = [client.post("/api/owner/login", json={"token": f"nope-{i}"}).status_code for i in range(12)]
     assert codes[0] == 401 and 429 in codes                   # guessing gets throttled to a crawl
+
+
+def test_characters_a_token_cannot_have_are_a_failed_sign_in_not_a_crash(monkeypatch, tmp_path, kb) -> None:
+    client = _client(monkeypatch, tmp_path, kb)
+    for nonsense in ("Schlüssel", "", " "):
+        assert client.post("/api/owner/login", json={"token": nonsense}).status_code == 401
+    bearer = [(b"authorization", "Bearer Schlüssel".encode())]
+    assert client.get("/api/owner/status", headers=bearer).status_code == 401
+    assert client.get("/", headers=bearer).status_code == 200
+
+
+@pytest.mark.parametrize("token", ["Übergroßer-Schlüssel-mit-32-Zeichen-oder-mehr", "hunter2", "x" * 31])
+def test_a_token_that_locks_out_the_owner_or_nobody_stops_the_start(monkeypatch, tmp_path, kb, token) -> None:
+    """It has to travel in a header and in a cookie, where an umlaut would lock the owner out. And it is the
+    only lock there is, so it must be too long to guess."""
+    with pytest.raises(ConfigError, match="THINQEE_OWNER_TOKEN.*openssl rand"):
+        _client(monkeypatch, tmp_path, kb, token=token)
+
+
+def test_the_owners_pages_run_their_own_script_and_sit_in_no_frame(monkeypatch, tmp_path, kb) -> None:
+    """A page that may be framed can be laid invisibly under something else to click on. The addresses in
+    THINQEE_ALLOWED_ORIGINS are for the widget, which is no page and needs no frame."""
+    monkeypatch.setenv("THINQEE_ALLOWED_ORIGINS", "https://example.org")
+    client = _client(monkeypatch, tmp_path, kb)
+    pages = {"login": client.get("/")}
+    client.post("/api/owner/login", json={"token": TOKEN})
+    pages |= {"console": client.get("/console"), "studio": client.get("/studio"),
+              "setup": _client(monkeypatch, tmp_path, kb, token=None).get("/")}
+    for name, page in pages.items():
+        policy = page.headers["content-security-policy"]
+        assert page.status_code == 200 and "frame-ancestors 'none'" in policy, name
+        if name != "studio":  # its preview runs the widget from a document of its own
+            assert "script-src" in policy and "script-src 'self' 'unsafe-inline'" not in policy, name
 
 
 def test_cookie_authenticates_owner_api(monkeypatch, tmp_path, kb) -> None:
@@ -210,12 +266,12 @@ def test_status_reports_what_is_actually_deployed(monkeypatch, tmp_path, kb) -> 
 # --- Q26: the effective model per role — slugs only, never a key ------------------------------
 
 def test_status_reports_models_per_role_and_never_a_key(monkeypatch, tmp_path, kb) -> None:
-    monkeypatch.setenv("AI_MODEL", "mistral:mistral-medium-latest")
+    monkeypatch.setenv("AI_MODEL", "mistral:main")
     monkeypatch.setenv("AI_MODEL_DIGEST", "mistral:mistral-small-latest")
     monkeypatch.setenv("AI_API_KEY", "sk-super-secret-key-value")
     r = _client(monkeypatch, tmp_path, kb).get("/api/owner/status", headers=_auth())
     models = r.json()["models"]
-    assert models["default"] == "mistral:mistral-medium-latest"
+    assert models["default"] == "mistral:main"
     assert models["digest"] == "mistral:mistral-small-latest"
     assert models["interviewer"] == models["default"]            # unset role follows the default
     assert set(models) == {"default", "fast", "judge", "interviewer", "librarian", "digest"}
@@ -282,6 +338,16 @@ def _fake_gap(question):
 def _fake_draft(question, transcript):
     from thinqee.agents.schemas import GapDraft
     return GapDraft(topic="voice-input", type="method", body="I don't support voice yet; typed only.")
+
+
+def test_a_downloaded_draft_is_not_named_like_an_existing_note(monkeypatch, tmp_path, kb) -> None:
+    from thinqee.agents.schemas import GapDraft
+
+    client, _ = _router_client(monkeypatch, tmp_path, kb, gap_fn=_fake_gap,
+                               draft_fn=lambda *_: GapDraft(topic="Setup", type="method", body="x"))
+    assert (Path("examples/qee/methods/setup.md")).is_file()
+    draft = client.post("/api/owner/interview/draft", headers=_auth(), json={"question": "x", "answers": []})
+    assert draft.json()["filename"] == "methods/setup-2.md"
 
 
 def _tree_fingerprint(root: Path) -> dict:
@@ -428,6 +494,16 @@ def test_inspector_never_writes(monkeypatch, tmp_path, kb) -> None:
     client.get("/api/owner/kb", headers=_auth())
     client.get("/api/owner/kb/the-agents", headers=_auth())
     assert _tree_fingerprint(kb_root) == before
+
+
+def test_the_console_works_without_a_mouse(monkeypatch, tmp_path, kb) -> None:
+    """A `<dialog>` brings Escape, the focus and a page behind it that is out of reach. A row with a click
+    handler is invisible to the keyboard, and an `alert()` hides the answers it is about."""
+    console = _console(monkeypatch, tmp_path, kb)
+    assert '<dialog class="qee-own-modal" id="qee-own-modal" aria-labelledby="qee-own-mtitle">' in console
+    assert "showModal()" in console and "alert(" not in console
+    assert "tr.onclick" not in console
+    assert 'id="qsh-err" role="alert"' in _client(monkeypatch, tmp_path, kb).get("/").text
 
 
 def test_console_kb_section_uses_textcontent_only(monkeypatch, tmp_path, kb) -> None:

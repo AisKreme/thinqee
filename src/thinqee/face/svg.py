@@ -265,9 +265,10 @@ def _widget_css(faces: Faces, lc: tuple, rc: tuple) -> str:
     vb = _view_box(faces)                    # the face box aspect follows the cropped content view
     # Colours use var(--qee-*, <baked default>): an embedder overrides by setting --qee-accent on any
     # ancestor; the fallback hex applies otherwise. (Never declare the var on .qee — that would defeat
-    # the override.)
+    # the override.) In the widget, the colours of the face are also the defaults of everything around it.
     acc, pup, bg = f"var(--qee-accent,{t.accent})", f"var(--qee-pupil,{t.pupil})", f"var(--qee-bg,{t.bg})"
     base = [
+        f":host{{--_face-accent:{t.accent};--_face-pupil:{t.pupil}}}",
         f".qee-face{{display:inline-block;width:44px;aspect-ratio:{_n(vb[2])}/{_n(vb[3])};flex:0 0 auto}}",
         ".qee-sr{position:absolute;width:1px;height:1px;overflow:hidden;"
         "clip:rect(0 0 0 0);white-space:nowrap}",
@@ -351,8 +352,8 @@ def widget_spec(faces: Faces | None = None) -> dict:
         "rMax": e.w * faces.geometry.pupil.r_max_ratio,
         "reach": REACH,
         "blinkMs": list(faces.geometry.pupil.blink_ms),
-        "blinkDur": faces.overlays.blink.get("ms", 120),
-        "winkDur": faces.overlays.wink.get("ms", 250),
+        "blinkDur": faces.overlays.blink.ms,
+        "winkDur": faces.overlays.wink.ms,
         "trackStates": list(_TRACK_STATES),
     }
 

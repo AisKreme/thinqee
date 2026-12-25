@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import json
 import re
+from functools import reduce
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
+from thinqee.config import ConfigError
 from thinqee.face.assets import export_assets, favicon_svg, og_card_svg
 from thinqee.face.schema import STATES, load_faces
 from thinqee.face.svg import render_svg
+from thinqee.face.widget import STUDIO_HTML, bake_studio, build_bundle
 
 FACE_DIR = Path(__file__).resolve().parents[1] / "src" / "thinqee" / "face"
 
@@ -139,6 +142,94 @@ def test_schema_rejects_a_bad_enum() -> None:
     bad["expressions"]["idle"]["gaze"] = "sideways"
     with pytest.raises(ValidationError):
         load_faces_from_dict(bad)
+
+
+def _face_with(part: str, name: str, value: str) -> dict:
+    face = json.loads((FACE_DIR / "faces.json").read_text(encoding="utf-8"))
+    {"mouths": face["geometry"]["mouths"]}.get(part, face.get(part))[name] = value
+    return face
+
+
+@pytest.mark.parametrize("part, name, value", [
+    ("mouths", "smile", 'M0 0"/><image href="x" onerror="alert(1)"/><path d="M0 0'),
+    ("mouths", "smile", "${alert(1)}"),
+    ("mouths", 'x"><script>alert(1)</script>', "M0 0"),
+    ("hats", "party", '<path d="M0 0" onload="alert(1)"/>'),
+    ("hats", "party", "<script>alert(1)</script>"),
+    ("hats", "party", '<path d="M0 0" fill="url(https://example.org/x)"/>'),
+    ("hats", "party", '<image href="https://example.org/x.png"/>'),
+    ("hats", 'x" onclick="alert(1)', '<path d="M0 0"/>'),
+    ("tokens", "accent", 'red"/><script>alert(1)</script>'),
+    ("tokens", "pupil", "red}*{display:none"),
+    ("tokens", "bg", "url(https://example.org/x)"),
+])
+def test_a_face_is_shapes_and_colours_and_nothing_else(part, name, value) -> None:
+    """People pass faces on, and these strings go into the page of everybody who shows the widget."""
+    with pytest.raises(ValidationError, match=part):
+        load_faces_from_dict(_face_with(part, name, value))
+
+
+def _fields(node, path=()):
+    """Every field of a face, down to the last number, and every place where one could be added."""
+    if isinstance(node, dict):
+        yield (*path, "added")
+    for key, value in node.items() if isinstance(node, dict) else enumerate(node):
+        if isinstance(value, dict | list):
+            yield from _fields(value, (*path, key))
+        yield (*path, key)
+
+
+@pytest.mark.parametrize("text", [
+    "</script><img src=x onerror=PLANTED()>",  # ends the data in the page
+    "${PLANTED()}",                            # runs inside the script that holds the page
+    "`+PLANTED()+`",
+    '"/><script>PLANTED()</script>',           # ends an attribute
+    "0}*{background:url(//PLANTED)}",          # ends a style rule
+    "\x1b]0;PLANTED\x07",                      # a command for the terminal
+])
+def test_no_field_of_a_face_gets_out_of_its_place(tmp_path, text) -> None:
+    """A list of the dangerous fields was one field short. So this goes through all of them."""
+    whole = (FACE_DIR / "faces.json").read_text(encoding="utf-8")
+    studio = STUDIO_HTML.read_text(encoding="utf-8")
+    for path in _fields(json.loads(whole)):
+        face = json.loads(whole)
+        *way, last = path
+        reduce(lambda node, key: node[key], way, face)[last] = text
+        file = tmp_path / "faces.json"
+        file.write_text(json.dumps(face), encoding="utf-8")
+        try:
+            faces = load_faces(file)
+        except ConfigError as refused:
+            assert "\x1b" not in str(refused), path
+            continue
+        pages = build_bundle(faces) + bake_studio(studio, faces) + render_svg(faces)
+        assert "PLANTED" not in pages, path
+        assert "\\u001b" not in faces.model_dump_json(), path
+
+
+def test_the_widget_holds_even_what_the_schema_overlooked() -> None:
+    faces = load_faces()
+    faces.overlays.blink.ms = "</script>`${PLANTED()}"  # pyright: ignore[reportAttributeAccessIssue]
+    assert r"\\u003c/script>\`\${PLANTED()}" in build_bundle(faces)
+
+
+@pytest.mark.parametrize("part, name, value", [
+    ("tokens", "accent", "#abc"), ("tokens", "accent", "tomato"),
+    ("tokens", "accent", "rgb(1 2 3 / 50%)"), ("tokens", "accent", "oklch(70% 0.1 200)"),
+    ("mouths", "smile", "M62,97 q-8.5 1e1 16 0z"),
+    ("hats", "beret", '<g transform="rotate(-8 70 20)">\n  <ellipse cx="70" cy="18" rx="22" ry="7"/>\n</g>'),
+])
+def test_a_face_of_your_own_has_room(part, name, value) -> None:
+    load_faces_from_dict(_face_with(part, name, value))
+
+
+def test_the_designer_checks_a_face_like_the_engine() -> None:
+    """It shows a loaded file before the engine has seen it, on the page where the owner is signed in."""
+    from thinqee.face import schema
+
+    designer = (FACE_DIR / "qee-face-designer.js").read_text(encoding="utf-8")
+    for pattern in (schema.NAME, schema.PATH, schema.SHAPES):
+        assert f"String.raw`{pattern.pattern}`" in designer
 
 
 def test_assets_export(tmp_path: Path) -> None:

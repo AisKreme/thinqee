@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 # Appended to the drafting tools: the write-boundary + the docs-vs-person-persona guardrail.
 _GUARD = (
@@ -24,6 +25,14 @@ _GUARD = (
     " sources you have; for a PERSON's persona draft ONLY from the interview answers — the knowledge"
     " source is the human, never invented."
 )
+
+
+IN_THE_CLEAR = "THINQEE_SERVER_URL is http://, so the owner token travels unencrypted. Use https://."
+
+
+def sent_in_the_clear(base_url: str) -> bool:
+    url = urlsplit(base_url)
+    return url.scheme == "http" and url.hostname not in ("localhost", "127.0.0.1", "::1")
 
 
 class OwnerBackend(Protocol):
@@ -58,7 +67,8 @@ class RemoteOwnerBackend:
 
     def _result(self, resp: Any, path: str) -> dict:
         # NEVER echo headers or the token — only the status code and the endpoint path.
-        if resp.status_code >= 400:
+        # A redirect counts as an error too: following it would hand the token to another address.
+        if resp.status_code >= 300:
             raise RuntimeError(f"owner API returned {resp.status_code} for {path}")
         return resp.json()
 
@@ -99,18 +109,17 @@ class LocalOwnerBackend:
         self._model_box: dict = {}
 
     def _model(self, role_settings: Any = None) -> Any:
-        # Per-role, keyed by model_id (Q26): roles that share the default share ONE built model.
+        # Per-role, keyed by its settings (Q26): roles that are asked the same way share ONE built model.
         rs = role_settings if role_settings is not None else self._settings
-        key = rs.model_id
-        if key not in self._model_box:
+        if rs not in self._model_box:
             try:
                 from thinqee.backend import build_model
             except ImportError as exc:
                 raise RuntimeError(
                     "The local owner MCP needs the agents extra — pip install 'thinqee[agents]'"
                 ) from exc
-            self._model_box[key] = build_model(rs)
-        return self._model_box[key]
+            self._model_box[rs] = build_model(rs)
+        return self._model_box[rs]
 
     def queue_list(self, status: str) -> list[dict]:
         from thinqee.api.owner import _redact  # identity-free redaction, shared with the console
@@ -143,6 +152,7 @@ class LocalOwnerBackend:
 
     def draft_note(self, question: str, answers: list[dict]) -> dict:
         from thinqee.agents.interviewer import draft_from_gap, note_dir_for, to_note
+        from thinqee.kb.models import draft_path
 
         transcript = [f"Q: {a['q']}\nA: {a['a']}" for a in answers]
         d = draft_from_gap(question, transcript, self._kb, self._model(self._settings.for_interviewer()),
@@ -153,7 +163,7 @@ class LocalOwnerBackend:
             return {"type": d.type, "topic": d.topic, "dir": None,
                     "hint": "add to logistics.yaml by hand", "content": content}
         return {"type": d.type, "topic": d.topic, "dir": sub,
-                "filename": f"{sub}/{d.topic}.md", "content": content}
+                "filename": draft_path(self._settings.kb_path, sub, d.topic), "content": content}
 
     def promote_snippet(self, item_id: int, expected: str) -> dict:
         from thinqee.evals.dataset import EXPECTED
@@ -170,14 +180,14 @@ class LocalOwnerBackend:
 
 
 def build_owner_mcp_server(backend: OwnerBackend, answer_fn, *, persona_name: str = "the persona"):
-    """A FastMCP server: the two public persona tools (reused) + six owner tools over ``backend``."""
+    """An MCP server: the two public persona tools (reused) + six owner tools over ``backend``."""
     from anyio.to_thread import run_sync as run_in_thread
-    from mcp.server.fastmcp import FastMCP
+    from mcp.server.mcpserver import MCPServer
     from mcp.types import ToolAnnotations
 
     from thinqee.mcp.server import register_persona_tools
 
-    mcp = FastMCP(
+    mcp = MCPServer(
         f"thinqee owner · {persona_name}",
         instructions=(
             "The owner-side learning loop for a persona you maintain. Read the review queue, pull the "
@@ -188,9 +198,9 @@ def build_owner_mcp_server(backend: OwnerBackend, answer_fn, *, persona_name: st
     )
     register_persona_tools(mcp, answer_fn)  # ask / perspective stay mounted (read-only)
 
-    read = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
-    mutate = ToolAnnotations(readOnlyHint=False, idempotentHint=False, destructiveHint=False,
-                             openWorldHint=False)
+    read = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+    mutate = ToolAnnotations(read_only_hint=False, idempotent_hint=False, destructive_hint=False,
+                             open_world_hint=False)
 
     @mcp.tool(description="List the deployed persona's review queue — the gaps (declined / no-coverage) "
               "and answers visitors rated unhelpful. status='pending' (default) or 'all'. Read-only.",

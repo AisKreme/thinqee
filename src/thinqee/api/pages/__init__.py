@@ -8,6 +8,7 @@ widget embedded on the owner's own site. Everything served from here is for the 
 
 from thinqee.api.pages.console import CONSOLE_PAGE_HTML
 from thinqee.api.pages.door import login_page, setup_page
-from thinqee.api.pages.shell import SHELL_CSS, shell_header, shell_page
+from thinqee.api.pages.shell import SHELL_CSS, page_headers, shell_header, shell_page
 
-__all__ = ["CONSOLE_PAGE_HTML", "SHELL_CSS", "login_page", "setup_page", "shell_header", "shell_page"]
+__all__ = ["CONSOLE_PAGE_HTML", "SHELL_CSS", "login_page", "page_headers", "setup_page", "shell_header",
+           "shell_page"]

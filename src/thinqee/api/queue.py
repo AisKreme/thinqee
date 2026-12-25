@@ -10,9 +10,12 @@ There are deliberately NO identity columns — no IP, no user agent, no fingerpr
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import time
 from pathlib import Path
+
+from thinqee.text import ONE_ADDRESS, printable
 
 _COLS = [
     "id", "question_text", "verdict", "lane", "contact_email",
@@ -125,7 +128,9 @@ class QueueLog:
                 f"SELECT {', '.join(_COLS)} FROM queue WHERE {where} ORDER BY created_at DESC",
                 params,
             ).fetchall()
-        return [dict(r) for r in rows]
+        # Cleaned again on the way out: an older version stored both the way they came in.
+        return [{**dict(r), "question_text": printable(r["question_text"]),
+                 "contact_email": r["contact_email"] and printable(r["contact_email"])} for r in rows]
 
     def pending(self) -> list[dict]:
         return self._rows("resolved_at IS NULL")
@@ -141,10 +146,10 @@ class QueueLog:
             )
 
     def awaiting_dispatch(self) -> list[dict]:
-        """Resolved items that carry a consent email and haven't had their follow-up sent."""
-        return self._rows(
-            "resolved_at IS NOT NULL AND contact_email IS NOT NULL AND email_sent_at IS NULL"
-        )
+        """Resolved items that carry a consent email and haven't had their follow-up sent. An older version
+        stored whatever came in, and a list of addresses is nobody's consent."""
+        rows = self._rows("resolved_at IS NOT NULL AND contact_email IS NOT NULL AND email_sent_at IS NULL")
+        return [row for row in rows if re.fullmatch(ONE_ADDRESS, row["contact_email"])]
 
     def mark_dispatched(self, item_id: int) -> None:
         """Record the send as a boolean+timestamp and DELETE the address (§11: one mail, then gone)."""
@@ -159,7 +164,7 @@ class QueueLog:
             c.execute("UPDATE queue SET promoted=1 WHERE id=?", (item_id,))
 
     def prune(self, *, unresolved_days: int = 180, resolved_days: int = 90) -> int:
-        """Enforce retention (5.7): expire old unresolved items and old, non-promoted resolved ones."""
+        """Enforce retention (5.7): expire old unresolved items and old resolved ones."""
         now = time.time()
         unresolved_cut = now - unresolved_days * 86_400
         resolved_cut = now - resolved_days * 86_400
@@ -167,7 +172,7 @@ class QueueLog:
             cur = c.execute(
                 "DELETE FROM queue WHERE "
                 "(resolved_at IS NULL AND created_at < ?) OR "
-                "(resolved_at IS NOT NULL AND promoted = 0 AND resolved_at < ?)",
+                "(resolved_at IS NOT NULL AND resolved_at < ?)",
                 (unresolved_cut, resolved_cut),
             )
             return cur.rowcount

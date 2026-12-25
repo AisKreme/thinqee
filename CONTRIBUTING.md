@@ -15,13 +15,13 @@ Before proposing a feature, apply the **upstream test**: a feature belongs in th
 other product would want it *and* it needs no user identity, state, or app context. Anything that
 needs user identity, its own data, or app state is built by the embedder in their own layer, against
 the contract (`POST /api/ask` + `faces.json`). This is what keeps the engine neutral and small —
-it's the reason conversational context (QD1) is a client-held transcript resolved into a standalone
+it's the reason conversational context is a client-held transcript resolved into a standalone
 question, and never a server-side session.
 
 ## Dev setup
 
 ```bash
-pip install -e ".[dev,agents,ingest,api,observability]"
+pip install -e ".[dev,agents]"
 pytest -q
 ruff check src tests
 ```
@@ -34,8 +34,8 @@ add tests that require network or a key.
 - `ruff check src tests` and `pytest -q` are green.
 - New user-facing behavior has a test.
 - The eval gate still passes: `thinqee eval --self-test --kb examples/qee`.
-- No new dependency without a clear, failing requirement (principle 7 — climb the ladder only when
-  forced). Heavy/optional deps go behind an extra in `pyproject.toml`.
+- No new dependency without a clear, failing requirement ("climb the ladder only when forced"). Heavy/optional
+  deps go behind an extra in `pyproject.toml`.
 
 ## Scope
 
@@ -47,6 +47,13 @@ docs, additional model-provider coverage, accessibility of the web terminal.
 ## Commit style
 
 Small, focused commits with a clear message.
+
+## Numbers in the comments
+
+Comments, tests and the changelog cite `ADR-…`, `Q…`, axioms and slices. These come from the maintainer's
+planning notes, which are not published. You don't need them: the comment itself has to explain the code,
+and if one doesn't, that is worth an issue. Guides and scaffolded files don't cite them
+(`tests/test_docs.py`).
 
 ## Sign-off (DCO) and license
 

@@ -5,6 +5,7 @@ All mocked, no network (Slice 5.8). The dispatch test proves the address is dele
 
 from __future__ import annotations
 
+import functools
 import sqlite3
 import time
 from pathlib import Path
@@ -19,7 +20,7 @@ from thinqee.api.queue import QueueLog
 from thinqee.kb.loader import load_kb
 from thinqee.learning.digest import build_digest, render_digest, summarize
 from thinqee.learning.evals import append_eval_candidate
-from thinqee.learning.mailer import ConsoleMailer, dispatch_followups
+from thinqee.learning.mailer import ConsoleMailer, dispatch_followups, get_mailer
 
 FIXTURE = Path(__file__).resolve().parents[1] / "examples" / "qee"
 
@@ -54,6 +55,64 @@ def test_dispatch_sends_once_then_deletes_address(tmp_path) -> None:
     assert row["contact_email"] is None and row["email_sent_at"] is not None
 
 
+def test_a_question_without_an_answer_yet_gets_no_mail(tmp_path) -> None:
+    """The note may still be unsigned. "Your question is answered now: that isn't in my notes" would use up
+    the one mail the visitor agreed to."""
+    q = QueueLog(tmp_path / "q.db")
+    q.resolve(q.log("when free?", "no_coverage", "logistics", contact_email="asker@example.com"), "x.md")
+    mailer = ConsoleMailer()
+    assert dispatch_followups(q, mailer, terminal_url="https://t", answer_gist_for=lambda _i: None) == 0
+    assert not mailer.sent and q.awaiting_dispatch()
+
+
+def test_a_list_of_addresses_from_an_older_version_gets_no_mail(tmp_path) -> None:
+    """The server takes one address now, but it used to store whatever came in."""
+    q = QueueLog(tmp_path / "q.db")
+    for address in ("a@example.com, b@example.com", "a@example.com\nBcc: b@example.com", "nobody"):
+        q.resolve(q.log("when free?", "no_coverage", "logistics", contact_email=address), "x.md")
+    mailer = ConsoleMailer()
+    assert dispatch_followups(q, mailer, terminal_url="https://t", answer_gist_for=lambda _i: "gist") == 0
+    assert not mailer.sent
+
+
+@pytest.mark.parametrize(("port", "kind"), [("587", "SMTP"), ("465", "SMTP_SSL")])
+def test_mail_goes_only_to_a_server_that_can_prove_its_name(monkeypatch, port, kind) -> None:
+    """Without a context, `starttls` accepts any certificate, and whoever sits in between reads the
+    password. Port 465 speaks TLS from the first byte, so it never answered at all."""
+    import smtplib
+    import ssl
+
+    used: dict = {}
+
+    class Server:
+        def __init__(self, host, port, *, timeout=None, context=None, name="") -> None:
+            used.update(kind=name, timeout=timeout, context=context)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc) -> None: ...
+
+        def starttls(self, *, context=None) -> None:
+            used["context"] = context
+
+        def login(self, user, password) -> None:
+            assert used["context"], "the password must not leave before the connection is safe"
+
+        def send_message(self, message, *, to_addrs) -> None:
+            assert to_addrs == [message["To"]]
+            used["to"] = message["To"]
+
+    for name in ("SMTP", "SMTP_SSL"):
+        monkeypatch.setattr(smtplib, name, functools.partial(Server, name=name))
+    for name, value in {"HOST": "mail.example.org", "PORT": port, "USER": "u", "PASSWORD": "p"}.items():
+        monkeypatch.setenv(f"SMTP_{name}", value)
+    get_mailer().send("asker@example.org", "subject", "body")
+    assert (used["kind"], used["to"]) == (kind, "asker@example.org")
+    assert used["context"].verify_mode is ssl.CERT_REQUIRED and used["context"].check_hostname
+    assert used["timeout"]
+
+
 def test_prune_expires_old_items(tmp_path) -> None:
     q = QueueLog(tmp_path / "q.db")
     old = q.log("ancient", "decline", "values")
@@ -62,6 +121,17 @@ def test_prune_expires_old_items(tmp_path) -> None:
         c.execute("UPDATE queue SET created_at=? WHERE id=?", (time.time() - 200 * 86_400, old))
     assert q.prune(unresolved_days=180, resolved_days=90) == 1
     assert len(q.all()) == 1
+
+
+def test_prune_makes_no_exception_for_a_promoted_question(tmp_path) -> None:
+    """The privacy text knows none. The question lives on in the eval set, where the owner put it."""
+    q = QueueLog(tmp_path / "q.db")
+    item = q.log("how do you plan?", "no_coverage", "craft")
+    q.mark_promoted(item)
+    q.resolve(item, "methods/plan.md")
+    with sqlite3.connect(q.path) as c:
+        c.execute("UPDATE queue SET resolved_at=?", (time.time() - 91 * 86_400,))
+    assert q.prune(unresolved_days=180, resolved_days=90) == 1
 
 
 # --- interviewer --------------------------------------------------------------------------
@@ -123,8 +193,8 @@ def _draft():
 def test_to_note_carries_drafted_by() -> None:
     from thinqee.agents.interviewer import to_note
 
-    out = to_note(_draft(), drafted_by="ai:mistral:mistral-medium-latest")
-    assert "drafted_by: ai:mistral:mistral-medium-latest" in out
+    out = to_note(_draft(), drafted_by="ai:mistral:some-model")
+    assert "drafted_by: ai:mistral:some-model" in out
     assert "signed: false" in out                          # still unsigned — the agent cannot sign
 
 
@@ -233,6 +303,30 @@ def test_pipeline_emits_identity_free_spans() -> None:
     for s in exporter.get_finished_spans():
         for v in (s.attributes or {}).values():
             assert "@" not in str(v)  # no email ever lands on a span
+
+
+@pytest.mark.parametrize(("setting", "value", "address"), [
+    ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4318", "http://collector:4318/v1/traces"),
+    ("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://collector:4318/own", "http://collector:4318/own"),
+    ("PHOENIX_COLLECTOR_ENDPOINT", "http://phoenix:6006/v1/traces", "http://phoenix:6006/v1/traces"),
+    ("PHOENIX_COLLECTOR_ENDPOINT", "http://phoenix:6006", "http://phoenix:6006/v1/traces"),
+])
+def test_traces_go_where_the_setting_means(monkeypatch, setting, value, address) -> None:
+    """The first is the address of the collector, not of its trace inbox. Spans sent there got lost."""
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import export
+
+    import thinqee.observability.tracing as tr
+
+    used = []
+    monkeypatch.setattr(export, "BatchSpanProcessor", lambda exporter: used.append(exporter._endpoint) or
+                        export.SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(trace, "set_tracer_provider", lambda provider: None)
+    monkeypatch.setattr(tr, "_TRACER", None)
+    monkeypatch.setattr(tr, "_TRIED", False)
+    monkeypatch.setenv(setting, value)
+    assert tr.setup_tracing() is True
+    assert used == [address]
 
 
 def test_append_eval_candidate_accepts_no_coverage(tmp_path) -> None:

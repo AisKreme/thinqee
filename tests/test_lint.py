@@ -68,5 +68,6 @@ def test_fixture_source_note_passes_lint() -> None:
 
 def test_ladder_watch_warns_past_trigger() -> None:
     kb = load_kb(FIXTURE, persona_name="qee")
-    assert ladder_watch(kb, note_trigger=2) != []       # 3 >= 0.8*2
+    [warning] = ladder_watch(kb, note_trigger=2)        # 3 >= 0.8*2
+    assert f"{kb.manifest.note_count} notes" in warning and "ADR" not in warning
     assert ladder_watch(kb, note_trigger=1000) == []    # well below trigger

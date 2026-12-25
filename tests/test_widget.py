@@ -7,6 +7,8 @@ import gzip
 import re
 from pathlib import Path
 
+import pytest
+
 from thinqee.face.schema import STATES
 from thinqee.face.svg import render_widget_svg
 from thinqee.face.widget import (
@@ -104,13 +106,64 @@ def test_chat_skin_uncompressed_budget() -> None:
     assert size <= 32 * 1024, f"chat skin uncompressed budget exceeded: {size} B"
 
 
-def test_no_external_requests_beyond_optin_mermaid() -> None:
-    """Q4.6: embedding adds zero network requests beyond the one bundle. The only external URL any skin
-    may name is the opt-in Mermaid CDN (lazy-imported only when an answer contains a mermaid block)."""
-    mermaid = "https://cdn.jsdelivr.net/npm/mermaid"
+def test_the_widget_names_no_other_server() -> None:
+    """Whoever embeds the bundle trusts the server it came from and nobody else. A diagram in an answer
+    used to make it load a library from a CDN into that page. What starts with schema.org is a term of that
+    vocabulary, not an address to fetch."""
     for name, src in (("core", CORE), ("terminal", TERMINAL), ("chat", CHAT)):
-        for url in re.findall(r"https?://[^\s\"'`)]+", src):
-            assert url.startswith(mermaid), f"{name}: unexpected external URL {url!r}"
+        assert not re.findall(r"https?://(?!schema\.org/)[^\s\"'`)]+|\bimport\(", src), name
+
+
+def test_code_and_bold_in_an_answer_are_shown_as_such() -> None:
+    """Notes are Markdown, and a model repeats what it reads. Everything is escaped first, so an answer brings
+    no tag of its own. A link stays text: it could lead anywhere, and the sources have theirs."""
+    assert "const prose = (text) => styled(esc(text));" in CORE
+    [(marks, shown)] = re.findall(r"const MARKS = /(.+)/g;\n(.+?)\n  const prose", CORE, re.DOTALL)
+    assert set(re.findall(r"<[^>]*>", shown)) == {f"<{end}{tag}>" for tag in ("pre", "code", "strong") for end in ("", "/")}
+    for text, block, code, bold in (
+        ("Install:\n\n```bash\npip install x\n```\n\nDone.", "pip install x\n", "", ""),
+        ("Run `pip install x`.", "", "pip install x", ""),
+        ("Pass ``**kwargs``.", "", "**kwargs", ""),
+        ("Do it **`now`**.", "", "", "`now`"),
+    ):
+        assert re.findall(marks, text) == [(block, code, bold)], text
+    for text in ("2 ** 3 ** 4", "one ` alone", "```bash\nnever closed", "[here](https://evil.example)", "* a\n* b"):
+        assert not re.search(marks, text), text
+    for name, skin in (("terminal", TERMINAL), ("chat", CHAT)):
+        assert "${marked(d, prose(d.answer))}" in skin and "const esc" not in skin, name
+
+
+def test_there_is_no_line_under_an_answer_with_nothing_below_it() -> None:
+    """A refusal has no sources, and without THINQEE_CONTACT_EMAIL no address either."""
+    for name, skin in (("terminal", TERMINAL), ("chat", CHAT)):
+        assert ".meta:empty { display: none; }" in skin, name
+        assert re.search(r'<div class="meta">\$\{[^<>]*\}</div>', skin), f"{name}: a blank inside is not :empty"
+
+
+def test_a_page_with_a_strict_policy_need_not_allow_inline_styles() -> None:
+    """A Content-Security-Policy refuses a <style> and a style attribute, in a shadow root as well. A sheet
+    made by a script is exempt."""
+    from thinqee.face.schema import load_faces
+    from thinqee.face.svg import render_widget_svg
+
+    assert "adoptedStyleSheets" in CORE
+    for name, skin in (("terminal", TERMINAL), ("chat", CHAT)):
+        assert "fill(root, HTML);" in skin and "root.innerHTML" not in skin, name
+        assert not re.findall(r"""\bstyle=["'$]|setAttribute\(["']style""", skin), name
+    assert "style=" not in render_widget_svg(load_faces())[0]
+
+
+def test_the_widget_asks_the_server_it_was_loaded_from() -> None:
+    """Embedded on another site, a bare "/api/ask" asks that site's server, which knows nothing about it.
+    Every address therefore starts from the bundle's own, and the bundle has to be a module for that."""
+    bundle = build_bundle()
+    called = re.findall(r"fetch\(([^,)]+)", bundle)
+    assert called and not [url for url in called if url.lstrip().startswith(('"', "'", "`"))], called
+    # As text, not as a URL object: the studio's offline preview tells its own calls apart by their text.
+    assert "import.meta.url).href" in bundle
+    for doc in ("README.md", "EMBEDDING.md", "docs/deploy.md"):
+        for tag in re.findall(r"<script[^>]*widget\.js[^>]*>", (ROOT / doc).read_text(encoding="utf-8")):
+            assert 'type="module"' in tag, f"{doc}: {tag}"
 
 
 def test_cache_hit_is_explained_in_both_skins() -> None:
@@ -167,14 +220,82 @@ def test_tokens_are_overridable() -> None:
 
 
 def test_accessibility_markers_present() -> None:
-    for marker in ('role="log"', "aria-live", "<button", 'for="qee-q"', "data-qee-live", ":focus-visible"):
+    for marker in ('role="log"', "aria-live", "<button", 'for="qee-q"', ":focus-visible"):
         assert marker in TERMINAL, marker
 
 
 def test_chat_accessibility_markers_present() -> None:
     for marker in ('role="dialog"', 'aria-modal="true"', 'role="log"', "aria-live", "<button",
-                   'for="qee-cq"', "data-qee-live", ":focus-visible", "Escape"):
+                   'for="qee-cq"', ":focus-visible", "Escape"):
         assert marker in CHAT, marker
+
+
+@pytest.mark.parametrize("skin", [TERMINAL, CHAT], ids=["terminal", "chat"])
+def test_every_name_a_screen_reader_says_exists_in_the_visitors_language(skin) -> None:
+    """They were English on every page, because nobody who can see the widget ever reads them."""
+    from thinqee.voice import UI_STRINGS
+
+    html = skin[skin.index("const HTML = `"):skin.index("</div>`;")]
+    tags = re.findall(r"<(?:label|[a-z]+[^<>]*\baria-label)\b[^<>]*>", html)
+    keys = [re.search(r'data-qee-label="(\w+)"', tag) for tag in tags]
+    assert len(tags) >= 3 and all(keys), tags
+    for key in keys:
+        assert key and all(key[1] in strings for strings in UI_STRINGS.values()), key
+    assert "localize(root, this._t, this._lang)" in skin
+
+
+@pytest.mark.parametrize("skin", [TERMINAL, CHAT], ids=["terminal", "chat"])
+def test_no_delivered_text_reaches_the_page_as_markup(skin) -> None:
+    """Labels and lines come from the server's configuration. A `<` in one of them is a character."""
+    assert not re.findall(r"\$\{\s*(?:this\._)?t\.\w+", skin)
+    assert "innerHTML = esc(" not in skin
+
+
+def test_every_verdict_has_a_tag_in_words() -> None:
+    """`no_coverage` is what the API calls it. A visitor reads "no note" or "keine Notiz"."""
+    from thinqee.agents.schemas import Verdict
+    from thinqee.api.app import _STATUS_FOR_VERDICT
+    from thinqee.voice import UI_STRINGS
+
+    for strings in UI_STRINGS.values():
+        for verdict in (*Verdict.ALL, *_STATUS_FOR_VERDICT, "budget", "error"):
+            assert strings.get(verdict) and "_" not in strings[verdict], verdict
+    for skin in (TERMINAL, CHAT):
+        assert "esc(this._t[d.verdict] || d.verdict)" in skin
+
+
+def test_a_reply_without_an_answer_is_an_error_not_undefined() -> None:
+    ask = CORE[CORE.index("async ask(opts)"):CORE.index("feedback(opts)")]
+    assert 'typeof data.answer !== "string"' in ask
+
+
+def test_the_widget_keeps_to_the_limits_of_the_api() -> None:
+    """Over one of them the server turns the request away, and the conversation is stuck from there on."""
+    from thinqee.agents.schemas import MAX_TURN_A_CHARS, MAX_TURN_Q_CHARS
+    from thinqee.api.schemas import MAX_HISTORY_TURNS, MAX_QUESTION_CHARS, AskRequest
+
+    page = next(m.max_length for m in AskRequest.model_fields["page"].metadata if hasattr(m, "max_length"))
+    assert f".slice(0, {page})" in CORE and "page: short(opts.page)" in CORE
+    assert f"question).slice(0, {MAX_TURN_Q_CHARS})" in CHAT
+    assert f"data.answer.slice(0, {MAX_TURN_A_CHARS})" in CHAT
+    assert f"this._history.length > {MAX_HISTORY_TURNS}" in CHAT
+    for skin in (TERMINAL, CHAT):
+        assert f'maxlength="{MAX_QUESTION_CHARS}"' in skin
+
+
+def test_only_a_turn_that_took_place_is_remembered() -> None:
+    assert '["answer", "decline", "no_coverage"].includes(data.verdict)' in CHAT
+
+
+def test_the_terminal_shows_the_answer_to_the_last_question() -> None:
+    """It has room for one. A slow answer to an earlier question used to overwrite it."""
+    assert "if (turn !== this._turn) return;" in TERMINAL
+
+
+def test_the_chat_follows_a_site_that_changes_pages_without_reloading() -> None:
+    assert 'get _page() { return this.getAttribute("page") || location.pathname; }' in CHAT
+    opened = CHAT[CHAT.index("    _open() {"):CHAT.index("    _close() {")]
+    assert "this._renderChips()" in opened
 
 
 def test_chat_sources_and_link_delegation() -> None:
@@ -192,7 +313,7 @@ def test_chat_note_launcher_and_side_are_token_driven() -> None:
     assert "--qee-launcher-tilt" in CHAT and "--qee-launcher-surface" in CHAT
     assert ".launcher.note" in CHAT and ".side-left" in CHAT
     # the note surface defaults to the neutral --qee-surface token, not a baked colour
-    assert "--qee-launcher-surface: var(--qee-surface)" in CHAT
+    assert "var(--qee-launcher-surface, var(--_surface))" in CHAT
 
 
 def test_chat_morph_is_a_lightweight_fade_rise() -> None:
@@ -211,7 +332,7 @@ def test_chat_morph_is_a_lightweight_fade_rise() -> None:
 
 
 def test_chat_is_paper_not_form() -> None:
-    """Maik's redesign: one radius everywhere (no 999px pills on chips/badge), chips transparent, a compact
+    """One radius everywhere (no 999px pills on chips/badge), chips transparent, a compact
     icon send button (accent belongs to Qee + links, not a big send surface), dashed inset dividers, a soft
     panel-shadow token, and a header subline instead of a floating tag."""
     # one radius: chips + verdict badge inherit --qee-radius, no leftover pills (the round launcher/dot are ok)
@@ -220,10 +341,10 @@ def test_chat_is_paper_not_form() -> None:
     for sel in (".chip {", ".badge-v {"):
         rule = _re.search(_re.escape(sel) + r"[^}]*}", CHAT)
         assert rule and "999px" not in rule.group(0), f"{sel} still uses a 999px pill"
-        assert rule and "var(--qee-radius)" in rule.group(0), f"{sel} must inherit --qee-radius"
+        assert rule and "var(--_radius)" in rule.group(0), f"{sel} must inherit --qee-radius"
     # dashed inset dividers + panel-shadow tokens
     assert "--qee-divider" in CHAT and "--qee-panel-shadow" in CHAT
-    assert "box-shadow: var(--qee-panel-shadow)" in CHAT
+    assert "box-shadow: var(--_panel-shadow)" in CHAT
     assert ".phead::after" in CHAT and ".send" in CHAT
     # send is a compact icon button with a label for a11y, not a word label
     assert 'aria-label="send"' in CHAT and "↑" in CHAT
@@ -262,7 +383,7 @@ def test_chat_launcher_paper_tokens_and_fold() -> None:
     for corner in ("top-left", "top-right", "bottom-left", "bottom-right"):
         assert f".launcher.fold-{corner}" in CHAT, corner
     # the face is the content: ONE face-size token drives both launcher shapes (circle + note) identically
-    assert ".launcher .qee-face { width: min(var(--qee-launcher-face-size" in CHAT
+    assert ".launcher .qee-face { width: min(var(--_launcher-face-size" in CHAT
     assert "--qee-launcher-face-size" in CHAT
 
 
@@ -340,6 +461,10 @@ def test_studio_page_structure_shim_and_version_snippet() -> None:
     for src in (CORE, TERMINAL, CHAT):
         assert "__qeeShim" not in src, "the fetch-shim must never leak into the widget"
     assert "<!-- qee-widget " in studio                                # versioned snippet export
+    # The snippet is pasted into another site, so it names the server; and it says what to allow there.
+    export = studio[studio.index('$("snippet").value ='):][:400]
+    assert 'src="/widget.js"' not in export and "/widget.js" in export
+    assert "THINQEE_ALLOWED_ORIGINS" in studio
     # Q5.1 studio UX: a device-framed single-skin preview (iframe), the WCAG contrast guard, the
     # announce/badge provoke, and the live face reuses the ONE shared designer render (no second path).
     assert 'id="stage"' in studio and "srcdoc" in studio              # the iframe device stage
@@ -450,10 +575,22 @@ def test_glyph_fill_view_box_and_gaze() -> None:
     assert "max-height" in TERMINAL and "max-height" in CHAT
 
 
-def test_embed_snippets_are_dogfooded_by_embedding_md() -> None:
+def test_embedding_md_has_the_snippets_verbatim() -> None:
     md = (ROOT / "EMBEDDING.md").read_text(encoding="utf-8")
     assert EMBED_SNIPPET in md
     assert EMBED_SNIPPET_CHAT in md
+
+
+def test_the_guides_embed_the_widget_and_never_frame_the_instance() -> None:
+    """Most pages live on another address than their thinqee server, so that case is spelled out. And `/`
+    is the owner's door: a visitor who gets it in a frame reads "Sign in to manage this persona"."""
+    md = (ROOT / "EMBEDDING.md").read_text(encoding="utf-8")
+    assert re.search(r'<script type="module" src="https://[^"/]+/widget\.js"></script>', md)
+    assert "THINQEE_ALLOWED_ORIGINS=" in md and "Content-Security-Policy" in md
+    for doc in ("README.md", "EMBEDDING.md", "native-clients.md", "docs/deploy.md"):
+        text = (ROOT / doc).read_text(encoding="utf-8")
+        assert not re.search(r'<iframe[^>]*src="https?://[^"/]+/?"', text), f"{doc} frames the instance"
+        assert "terminal at `/`" not in text and "the served page" not in text, doc
 
 
 def test_no_persona_names_in_widget_sources() -> None:
@@ -470,6 +607,75 @@ def test_both_skins_release_the_face_on_disconnect() -> None:
         assert "disconnectedCallback()" in src, f"{name} skin has no disconnectedCallback"
         assert re.search(r"disconnectedCallback\(\)\s*\{[^}]*\.destroy\(\)", src), \
             f"{name} skin's disconnectedCallback does not destroy the face"
+
+
+def _contrast(one: str, other: str) -> float:
+    """WCAG 2.2, 1.4.3."""
+    def luminance(colour: str) -> float:
+        rgb = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    light, dark = sorted((luminance(one), luminance(other)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
+def _themes() -> dict[str, dict[str, str]]:
+    """Every theme somebody may take as it is: the default, the studio's presets, the one in the guide, and
+    what a new workspace looks like."""
+    from thinqee.face.neutral import neutral_faces
+    from thinqee.face.schema import load_faces
+    from thinqee.face.widget import STUDIO_HTML
+
+    studio = STUDIO_HTML.read_text(encoding="utf-8")
+    guide = (ROOT / "EMBEDDING.md").read_text(encoding="utf-8")
+    colours = re.compile(r"(--qee-\w+)\W{1,4}(#[0-9a-fA-F]{6})\b")
+    face, new = load_faces().tokens.model_dump(), neutral_faces()["tokens"]
+    default = dict(colours.findall(TERMINAL[:TERMINAL.index("--qee-radius")]))
+    default |= {"--qee-accent": face["accent"], "--qee-pupil": face["pupil"]}
+    presets = studio[studio.index("const PRESETS"):studio.index("const VARIANTS")]
+    named = {name: dict(colours.findall(body)) for name, body in re.findall(r"(\w+): \{(.*?)\}", presets, re.S)}
+    named["new workspace"] = {"--qee-accent": new["accent"], "--qee-pupil": new["pupil"]}
+    named["guide"] = dict(colours.findall(guide[guide.index("**`warm`**"):guide.index("The accent is deliberately")]))
+    return {name: {**default, **own} for name, own in named.items()}
+
+
+@pytest.mark.parametrize("name", _themes())
+def test_every_theme_on_offer_is_readable(name) -> None:
+    from thinqee.face.widget import STUDIO_HTML
+
+    theme = _themes()[name]
+    assert len(theme) >= 7, theme
+    pale = {f"{text} on {ground}": round(_contrast(theme[f"--qee-{text}"], theme[f"--qee-{ground}"]), 2)
+            for text in ("fg", "dim", "accent") for ground in ("bg", "surface")}
+    assert {pair: ratio for pair, ratio in pale.items() if ratio < 4.5} == {}
+    studio = STUDIO_HTML.read_text(encoding="utf-8")  # and it says so for the colours somebody picks there
+    checked = studio[studio.index("function renderContrast()"):studio.index("// ---------- range + select")]
+    assert all(f'"--qee-{text}","--qee-{ground}"' in checked for text in ("fg", "dim", "accent") for ground in ("bg", "surface"))
+
+
+def test_the_studio_hands_out_working_markup() -> None:
+    """A tagline may have quotes in it. In the snippet they ended the attribute."""
+    from thinqee.face.widget import STUDIO_HTML
+
+    snippet = STUDIO_HTML.read_text(encoding="utf-8").split("function renderSnippet()")[1].split("$(\"copySnippet\")")[0]
+    assert '` ${k}="${attr(v)}"`' in snippet and 'style="${attr(style)}"' in snippet
+
+
+@pytest.mark.parametrize("skin", [TERMINAL, CHAT], ids=["terminal", "chat"])
+def test_the_placeholder_takes_a_colour_of_the_theme(skin) -> None:
+    """The browser's own grey is too pale on the dark default."""
+    assert "::placeholder { color: var(--_dim); opacity: 1; }" in skin
+
+
+@pytest.mark.parametrize("skin", [TERMINAL, CHAT], ids=["terminal", "chat"])
+def test_a_finger_hits_every_button(skin) -> None:
+    """native-clients.md promises 44 px. Into a field with text below 16 px, iOS zooms the whole page."""
+    touch = re.sub(r"/\*.*?\*/", "", skin.split("@media (pointer: coarse) {")[1].split("\n}")[0])
+    rules = dict(re.findall(r"^\s*([^{}]+?) \{ ([^}]*) \}", touch, re.M))
+    assert "min-height: 44px" in rules[".chip, .send, input[type=text]"]
+    assert "font-size: 16px" in rules["input[type=text]"]
+    assert "width: 44px; height: 44px" in rules[".fb-b"]
 
 
 # --- Q16: the feedback bit (glyph row + reactions), statically guarded ------------------------
@@ -514,9 +720,11 @@ def test_feedback_posts_signal_only_no_free_text() -> None:
 
 
 def test_one_vote_per_card() -> None:
-    """After a vote both glyph buttons are disabled — one bit per answered card."""
+    """After a vote both glyph buttons are dead — one bit per answered card. They stay focusable: a
+    button that disables itself drops the keyboard out of the chat, and Escape no longer closes it."""
     for skin in (TERMINAL, CHAT):
-        assert "b.disabled = true" in skin
+        assert "if (voted) return;" in skin and 'b.setAttribute("aria-disabled", "true")' in skin
+        assert ".disabled = true" not in skin
 
 
 def test_downvote_acknowledges_without_a_dedicated_face() -> None:
@@ -554,3 +762,45 @@ def test_qd1b_understood_string_is_a_builtin_ui_key() -> None:
 
     assert "understood" in voice.UI_KEYS
     assert voice.UI_STRINGS["en"]["understood"] and voice.UI_STRINGS["de"]["understood"]
+
+
+def test_every_verdict_the_api_can_send_has_a_face() -> None:
+    """An unmapped verdict falls back to the `answered` smile, which is the wrong face for bad news."""
+    from thinqee.agents.schemas import Verdict
+    from thinqee.api.app import _STATUS_FOR_VERDICT
+
+    start = CORE.index("STATE_FOR_VERDICT = {")
+    mapped = set(re.findall(r"(\w+):", CORE[start:CORE.index("}", start)]))
+    assert {*Verdict.ALL, "budget", *_STATUS_FOR_VERDICT} <= mapped
+
+
+# An embedder's `--qee-font: var(--qee-font-sans)` needs them on the element, so the widget declares them.
+FONT_STACKS = {"--qee-font-mono", "--qee-font-sans"}
+
+
+@pytest.mark.parametrize("skin", [TERMINAL, CHAT], ids=["terminal", "chat"])
+def test_a_token_can_be_set_on_the_whole_site(skin) -> None:
+    """`:root{--qee-accent:…}` never reached the widget: what `:host` declares wins over what it inherits."""
+    host = re.search(r":host \{(.*?)\n\}", skin, re.S)
+    assert host and set(re.findall(r"(--qee-[a-z0-9-]+)\s*:", host.group(1))) == FONT_STACKS
+    rules = skin[host.end():skin.index("`;", host.end())]  # these know the token or its default by now
+    assert set(re.findall(r"var\((--qee-[a-z0-9-]+)", rules)) <= FONT_STACKS | {"--qee-vvh"}  # the widget's own
+
+
+def test_every_documented_token_is_read() -> None:
+    guide = (ROOT / "EMBEDDING.md").read_text(encoding="utf-8")
+    documented = {token for row in re.findall(r"^\| (`--qee-.*?) \|", guide, re.M)
+                  for token in re.findall(r"--qee-[a-z0-9-]*[a-z0-9]", row.replace("/2/3", ""))}
+    assert len(documented) > 15
+    assert [token for token in sorted(documented) if f"var({token}," not in TERMINAL + CHAT] == sorted(FONT_STACKS)
+
+
+def test_the_widget_takes_the_colours_of_its_face() -> None:
+    """The neutral face is grey, "never Qee's orange". On a page the whole widget was orange."""
+    from thinqee.face.neutral import neutral_faces
+    from thinqee.face.schema import Faces
+    from thinqee.face.widget import build_bundle
+
+    neutral = Faces.model_validate(neutral_faces())
+    bundle = build_bundle(neutral)
+    assert neutral.tokens.accent in bundle and "#e8873c" not in bundle
